@@ -195,7 +195,10 @@ export default function KioskTablet() {
     setState(cachedState());
     setWaiting(queued().length);
     refresh().then(flush);
-    const a = setInterval(refresh, 60000);
+    // every 5 minutes (22 Nov 2026: hosting on Netlify's free plan, about 125K
+    // server calls a month; once a minute was ~43K a month per tablet). A punch
+    // refreshes at once anyway, so the list stays right.
+    const a = setInterval(refresh, 5 * 60000);
     const b = setInterval(flush, 30000);
     const on = () => {
       setOnline(true);
