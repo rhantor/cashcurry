@@ -20,6 +20,22 @@ describe("in or out", () => {
     const old = punch("in", new Date(now.getTime() - (OPEN_PUNCH_HOURS + 1) * 3600000).toISOString());
     expect(nextPunchType(old, now)).toBe("in");
   });
+  it("a forgotten clock-out: the next business day starts with an in, even under 20 h (Lazeez, 4 Dec)", () => {
+    const lazeez = { timeZone: "Asia/Kuala_Lumpur", cutoff: "05:00" };
+    // in 16 Nov 17:26, no clock-out; back 17 Nov 11:56 (KL) — 18.5 h later
+    const last = punch("in", "2026-11-16T09:26:00Z");
+    const back = at("2026-11-17T03:56:00Z");
+    expect(nextPunchType(last, back)).toBe("out"); // without the branch's clock: the old 20 h rule
+    expect(nextPunchType(last, back, lazeez)).toBe("in");
+    // a night shift that ends after midnight but before the cut-off is still the same day: out
+    expect(nextPunchType(last, at("2026-11-16T17:02:00Z"), lazeez)).toBe("out"); // 01:02 on the 17th
+    expect(nextPunchType(last, at("2026-11-16T20:59:00Z"), lazeez)).toBe("out"); // 04:59
+    expect(nextPunchType(last, at("2026-11-16T21:01:00Z"), lazeez)).toBe("in"); // 05:01: past the cut-off
+    // the tablet shows them as not in
+    const s = kioskStaff({ id: "a", firstName: "Ashik" }, { last, now: back, clock: lazeez });
+    expect(s.in).toBe(false);
+    expect(s.since).toBeNull();
+  });
   it("takes the latest punch before the moment, in any order", () => {
     const list = [punch("in", "2026-11-11T01:00:00Z"), punch("out", "2026-11-11T09:00:00Z"), punch("in", "2026-11-11T03:00:00Z")];
     expect(lastPunchBefore(list, at("2026-11-11T05:00:00Z")).timestamp.seconds).toBe(list[2].timestamp.seconds);
