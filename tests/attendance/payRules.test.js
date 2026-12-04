@@ -29,6 +29,8 @@ describe("OT in half hours", () => {
     const r = (min) => hm(roundOt(min / 60, 30, 15));
     expect([15, 20, 40, 45, 46, 70, 80].map(r)).toEqual([0, 30, 30, 30, 60, 60, 90]);
     expect(r(0)).toBe(0);
+    expect(roundOt(0.3 / 60, 30, 15)).toBe(0); // under a minute
+    expect(roundOt(0.4, 0, 15)).toBe(0.4); // no step: as it is
   });
 });
 

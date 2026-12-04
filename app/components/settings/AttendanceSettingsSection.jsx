@@ -118,6 +118,28 @@ export default function AttendanceSettingsSection({ role, companyId, branchId, v
             {/* Shift rules (opt-in; times live on each staff record) */}
             <ShiftRulesSection value={v} patch={patch} can={can} />
 
+            {/* Pay rules (5 Dec 2026): how hours round for pay — off unless filled in */}
+            <SectionCard title="Pay Rules" subtitle="How worked time turns into paid hours. Leave a box empty to count every minute.">
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FieldRow label="Shortest Break (Min)" hint="A break punched shorter than this counts as this long, so the minutes saved aren't OT. Days with no break punched aren't touched. e.g. 60">
+                  <NumberField value={v.minBreakMinutes} onChange={(minBreakMinutes) => patch({ minBreakMinutes })} disabled={!can("minBreakMinutes")} placeholder="—" />
+                </FieldRow>
+                <FieldRow label="OT Step (Min)" hint="OT is paid in steps of this. e.g. 30">
+                  <NumberField value={v.otStepMinutes} onChange={(otStepMinutes) => patch({ otStepMinutes })} disabled={!can("otStepMinutes")} placeholder="—" />
+                </FieldRow>
+                <FieldRow label="OT Rounds Up After (Min)" hint="Over this into a step, OT goes up to the next step; up to it, down. With 30 and 15: 15 min → 0, 20 → 30, 45 → 30, 46 → 1 h">
+                  <NumberField value={v.otRoundUpAfterMinutes} onChange={(otRoundUpAfterMinutes) => patch({ otRoundUpAfterMinutes })} disabled={!can("otRoundUpAfterMinutes")} placeholder="0" />
+                </FieldRow>
+                <FieldRow label="Short-Day Grace (Min)" hint="A day short of its basic hours by up to this (late in or early out) is paid in full. e.g. 15">
+                  <NumberField value={v.shortDayGraceMinutes} onChange={(shortDayGraceMinutes) => patch({ shortDayGraceMinutes })} disabled={!can("shortDayGraceMinutes")} placeholder="—" />
+                </FieldRow>
+                <FieldRow label="Grace Days / Month" hint="At most this many such days a month (the first ones). e.g. 4">
+                  <NumberField value={v.shortDayGraceDays} onChange={(shortDayGraceDays) => patch({ shortDayGraceDays })} disabled={!can("shortDayGraceDays")} placeholder="—" />
+                </FieldRow>
+              </div>
+              <p className="mt-3 text-xs font-medium text-muted">The Attendance Log, the Time card, the staff app and payroll&apos;s &quot;hours from attendance&quot; all use these.</p>
+            </SectionCard>
+
             {/* Kiosk Mode Toggles */}
             <SectionCard title="Kiosk Interaction" subtitle="Enable/disable verification methods.">
               <div className="flex flex-wrap gap-8 mt-4">
