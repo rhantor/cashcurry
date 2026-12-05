@@ -53,3 +53,16 @@ describe("seen from Bangladesh, on Malaysia's clock", () => {
     expect(days[0].pairs?.[0]).toMatchObject({ in: "09:00", out: "18:00" });
   });
 });
+
+describe("a punch typed in the Attendance Log after midnight (5 Dec 2026)", () => {
+  it("01:00 on business day 16 Nov with a 05:00 cut-off is the night after, and files under the 16th", async () => {
+    const { businessInstant, businessDateFor } = await import("@/lib/region/businessDay");
+    const at = businessInstant("2026-11-16", 60, "05:00", "Asia/Kuala_Lumpur");
+    expect(at.toISOString()).toBe("2026-11-16T17:00:00.000Z"); // 17 Nov 01:00 in KL
+    expect(businessDateFor(at, "05:00", "Asia/Kuala_Lumpur")).toBe("2026-11-16");
+    // after the cut-off it is the same calendar day, as before
+    expect(businessInstant("2026-11-16", 23 * 60, "05:00", "Asia/Kuala_Lumpur").toISOString()).toBe("2026-11-16T15:00:00.000Z");
+    // no cut-off: unchanged
+    expect(businessInstant("2026-11-16", 60, "00:00", "Asia/Kuala_Lumpur").toISOString()).toBe("2026-11-15T17:00:00.000Z");
+  });
+});

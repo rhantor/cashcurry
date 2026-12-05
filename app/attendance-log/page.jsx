@@ -21,7 +21,7 @@ import * as XLSX from "xlsx";
 import Cookies from "js-cookie";
 import { computeAttendance, formatDuration, formatHours as fmtHours, toLocalDateStr } from "@/lib/attendance/computeHours";
 import { useRegion } from "@/app/hooks/useRegion";
-import { businessDateFor, clockText, instantAt } from "@/lib/region";
+import { businessDateFor, businessInstant, clockText } from "@/lib/region";
 import { shiftsEnabled } from "@/lib/attendance/shifts";
 import { getSessionUser } from "@/lib/session";
 import { auth } from "@/lib/firebase";
@@ -308,8 +308,9 @@ export default function AttendanceLogPage() {
     try {
       const timeStr = p.time || formatTime(p.timestamp);
       const [h, m] = timeStr.split(":").map(Number);
-      // that time on the branch's clock, not this device's (17 Nov 2026)
-      const tsDate = instantAt(p.date, h * 60 + m, tz);
+      // that time on the branch's clock, not this device's (17 Nov 2026); a time before the
+      // day cut-off is the night after (01:00 on the 16th's night is the 17th) (5 Dec 2026)
+      const tsDate = businessInstant(p.date, h * 60 + m, attendanceSettings.dayCutoffTime, tz);
       const payload = { staffId: p.staffId, staffName: p.staffName, type: p.type, date: p.date, timestamp: tsDate.toISOString(), isManual: true };
       if (editModal.mode === "add") await addPunch({ companyId, branchId, data: payload }).unwrap();
       else await updatePunch({ companyId, branchId, punchId: p.id, data: payload }).unwrap();
