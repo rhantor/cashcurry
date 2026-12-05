@@ -83,3 +83,39 @@ describe("without the rules (other branches)", () => {
     expect(hm(d.ot)).toBe(25); // 11 h 25 m worked + 1 h = 12 h 25 m
   });
 });
+
+describe("with a shift (14:00 → 02:00): coming early (6 Dec 2026)", () => {
+  const SHIFTED = { ...STAFF, shiftStart: "14:00", shiftEnd: "02:00" };
+  const WITH = { ...LAZEEZ, shiftsEnabled: true, earlyOtMinutes: 30 };
+  const run = (punches, otApprovals) => computeAttendance({ punches, staff: SHIFTED, settings: WITH, otApprovals }).days[0];
+  it("the normal day is still 12, no OT", () => {
+    const d = run(dayOf(12, "14:00", "18:00", "19:00", "02:00"));
+    expect([hm(d.basic), hm(d.ot)]).toEqual([720, 0]);
+  });
+  it("20 min early: paid from 14:00, not OT", () => {
+    const d = run(dayOf(12, "13:40", "18:00", "19:00", "02:00"));
+    expect([hm(d.basic), hm(d.ot)]).toEqual([720, 0]);
+    expect(d.otApproval).toBe("none");
+  });
+  it("2 h early: waits for approval (unpaid); approved, it is OT", () => {
+    const punches = dayOf(12, "12:00", "18:00", "19:00", "02:00");
+    const waiting = run(punches);
+    expect(waiting.otApproval).toBe("pending");
+    expect([hm(waiting.basic), hm(waiting.ot)]).toEqual([720, 0]);
+    const ok = run(punches, { "2026-11-12": "approved" });
+    expect([hm(ok.basic), hm(ok.ot)]).toEqual([720, 120]);
+  });
+  it("a 50 min break counts as 60 with a shift too", () => {
+    const d = run(dayOf(12, "14:00", "18:00", "18:50", "02:00"));
+    expect([hm(d.basic), hm(d.ot)]).toEqual([720, 0]);
+    expect(d.notes.join()).toContain("Break 50 min counted as 60");
+  });
+  it("no break punched (Zehad): 12 h + 1 h free = 1 h OT, as without a shift", () => {
+    const d = run(dayOf(12, "14:00", "02:00"));
+    expect([hm(d.basic), hm(d.ot)]).toEqual([720, 60]);
+  });
+  it("stayed till 02:20: 30 min OT", () => {
+    const d = run(dayOf(12, "14:00", "18:00", "19:00", "02:20"));
+    expect(hm(d.ot)).toBe(30);
+  });
+});
