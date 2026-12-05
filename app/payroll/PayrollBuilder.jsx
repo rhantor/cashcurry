@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useGetStaffListQuery } from '@/lib/redux/api/staffApiSlice'
 import { paidFor } from '@/lib/staff/leaving'
 import { useGetBranchSettingsQuery } from '@/lib/redux/api/branchSettingsApiSlice'
-import { regionOf } from '@/lib/region'
+import { businessDateFor, regionOf } from '@/lib/region'
 import { useGetCompanyDetailsQuery } from '@/lib/redux/api/authApiSlice'
 import { useGetSingleBranchQuery } from '@/lib/redux/api/branchApiSlice'
 import { useGetAdvanceEntriesQuery } from '@/lib/redux/api/AdvanceApiSlice'
@@ -35,6 +35,7 @@ import { payFor } from '@/lib/payroll/payHistory'
 import { changeSheet, inputsFromSlip, rosterOf, sheetChoicesOf, staffAsPaid } from '@/lib/payroll/sheet'
 import { exportPayrollToPDF, exportPayrollToExcel } from '@/app/export/exportPayroll'
 import { computeAttendance } from '@/lib/attendance/computeHours'
+import { monthlyHours } from '@/lib/attendance/monthlyBasic'
 import { startOfMonth, endOfMonth, addDays, subDays, format } from 'date-fns'
 import { skipToken } from '@reduxjs/toolkit/query'
 import PayrollPrintView from './components/PayrollPrintView'
@@ -497,6 +498,9 @@ export default function PayrollBuilder () {
       let skippedFixed = 0
       let pendingOt = 0
       let lateDays = 0
+      let fullMonth = 0
+      // the month's basic (6 Dec 2026): a full month of scheduled days is the branch's monthly basic (e.g. 312 h)
+      const today = businessDateFor(new Date(), settings.dayCutoffTime || '00:00', settings.timeZone)
       for (const staff of roster) {
         if (staff.fixedSalaryNoAttendance) { skippedFixed++; continue }
         const mine = (punches || []).filter(p => p.staffId === staff.id)
@@ -508,8 +512,10 @@ export default function PayrollBuilder () {
         if (!inMonth.length) continue
         pendingOt += inMonth.filter(d => d.otApproval === 'pending').length
         lateDays += inMonth.filter(d => d.lateMinutes > 0).length
-        const basic = round2(inMonth.reduce((s, d) => s + d.basic, 0))
-        const ot = round2(inMonth.reduce((s, d) => s + d.ot, 0))
+        const month = monthlyHours({ days, staff, settings, from: startStr, to: endStr, today })
+        if (month.rule === 'monthly' && !month.absentDays) fullMonth++
+        const basic = round2(month.basic)
+        const ot = round2(month.ot)
         const daysWorked = inMonth.filter(d => d.worked > 0).length
         const mode = staff.salaryMode || payrollConfig?.defaultPayMode || 'hours'
         updates[staff.id] = { mode, basic, ot, daysWorked }
@@ -532,6 +538,7 @@ export default function PayrollBuilder () {
       })
 
       const parts = [`Imported attendance for ${imported} staff`]
+      if (fullMonth) parts.push(`${fullMonth} with a full month's basic`)
       if (skippedFixed) parts.push(`${skippedFixed} fixed-salary skipped`)
       if (lateDays) parts.push(`${lateDays} late day(s)`)
       if (pendingOt) parts.push(`⚠ ${pendingOt} early-OT day(s) still pending — approve in the Requested Panel and re-import to pay them`)

@@ -12,7 +12,7 @@ import { useGetStaffListQuery } from "@/lib/redux/api/staffApiSlice";
 import { hereOn } from "@/lib/staff/leaving";
 import { useGetBranchSettingsQuery } from "@/lib/redux/api/branchSettingsApiSlice";
 import { Clock, LogIn, LogOut, ChevronLeft, ChevronRight, Camera, Download, List, LayoutGrid, Plus, RotateCw, Trash2, Save, UserX } from "lucide-react";
-import { addMonths, format, parseISO } from "date-fns";
+import { addMonths, endOfMonth, format, parseISO } from "date-fns";
 import { Avatar, Badge, Button, Card, DataTable, DatePicker, EmptyState, Field, Input, Select, Sheet, Skeleton, Tabs, cn } from "@/app/components/ui";
 import { ChoiceCards } from "@/app/components/entry/Choices";
 import StatTiles from "@/app/components/purchases/StatTiles";
@@ -20,6 +20,7 @@ import StatusScreen from "@/app/components/common/StatusScreen";
 import * as XLSX from "xlsx";
 import Cookies from "js-cookie";
 import { computeAttendance, formatDuration, formatHours as fmtHours, toLocalDateStr } from "@/lib/attendance/computeHours";
+import { monthlyHours } from "@/lib/attendance/monthlyBasic";
 import { useRegion } from "@/app/hooks/useRegion";
 import { businessDateFor, businessInstant, clockText } from "@/lib/region";
 import { shiftsEnabled } from "@/lib/attendance/shifts";
@@ -227,9 +228,14 @@ export default function AttendanceLogPage() {
   const monthlySummaries = useMemo(() => {
     if (!staffList.length) return [];
 
+    // the month's basic (6 Dec 2026): a full month of scheduled days is the branch's monthly basic
+    const from = `${selectedDate.substring(0, 7)}-01`;
+    const to = toLocalDateStr(endOfMonth(parseISO(from)));
+    const todayHere = businessDateFor(new Date(), attendanceSettings.dayCutoffTime || "00:00", tz);
     return staffList.map(staff => {
       if (!attendanceByStaff[staff.id]) return null;
-      const { totals } = attendanceByStaff[staff.id];
+      const { totals, days } = attendanceByStaff[staff.id];
+      const month = monthlyHours({ days, staff, settings: attendanceSettings, from, to, today: todayHere });
 
       return {
         id: staff.id,
@@ -237,14 +243,15 @@ export default function AttendanceLogPage() {
         dept: staff.department || "N/A",
         days: totals.daysWorked,
         worked: totals.worked,
-        basic: totals.basic,
-        ot: totals.ot,
+        basic: month.rule === "off" ? totals.basic : month.basic,
+        ot: month.rule === "off" ? totals.ot : month.ot,
+        monthNote: month.rule === "monthly" ? (month.absentDays ? `${month.absentDays} day${month.absentDays === 1 ? "" : "s"} missed` : "Full month") : "",
         lateDays: totals.lateDays,
         lateMinutes: totals.lateMinutes,
         pendingOtDays: totals.pendingOtDays
       };
     }).filter(s => s !== null);
-  }, [staffList, attendanceByStaff]);
+  }, [staffList, attendanceByStaff, selectedDate, attendanceSettings, tz]);
 
   const sortedDaily = [...punches].sort((a, b) => (a.timestamp?.seconds || 0) - (b.timestamp?.seconds || 0));
 
@@ -334,6 +341,7 @@ export default function AttendanceLogPage() {
           <p className="truncate font-semibold text-fg">{s.name}</p>
           <p className="truncate text-[11px] font-normal text-muted">
             {s.dept}
+            {s.monthNote && <span> · {s.monthNote}</span>}
             {shiftsOn && s.pendingOtDays > 0 && <span className="text-warning"> · {s.pendingOtDays} early OT waiting</span>}
           </p>
         </div>

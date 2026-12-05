@@ -136,6 +136,12 @@ export default function AttendanceSettingsSection({ role, companyId, branchId, v
                 <FieldRow label="Grace Days / Month" hint="At most this many such days a month (the first ones). e.g. 4">
                   <NumberField value={v.shortDayGraceDays} onChange={(shortDayGraceDays) => patch({ shortDayGraceDays })} disabled={!can("shortDayGraceDays")} placeholder="—" />
                 </FieldRow>
+                <FieldRow label="Monthly Basic (Days)" hint="A month with every scheduled day worked pays this many days of basic (26 × 12 h = 312 h), whatever the month's length. A missed day costs one day. Needs each person's weekly day off (Staff → Job). Not for part-time or anyone who joined or left in the month.">
+                  <NumberField value={v.monthlyBasicDays} onChange={(monthlyBasicDays) => patch({ monthlyBasicDays })} disabled={!can("monthlyBasicDays")} placeholder="—" />
+                </FieldRow>
+                <div className="flex items-end">
+                  <Toggle label="Work on the weekly day off is all OT" checked={v.offDayWorkIsOt} onChange={(offDayWorkIsOt) => patch({ offDayWorkIsOt })} disabled={!can("offDayWorkIsOt")} />
+                </div>
               </div>
               <p className="mt-3 text-xs font-medium text-muted">The Attendance Log, the Time card, the staff app and payroll&apos;s &quot;hours from attendance&quot; all use these.</p>
             </SectionCard>
