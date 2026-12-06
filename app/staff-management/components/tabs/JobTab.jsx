@@ -10,7 +10,7 @@ import { ROLES, ROLE_GROUPS } from '../../lib/constants';
 import { WEEKDAYS } from '@/lib/tasks/model';
 import { format } from 'date-fns';
 import { useStaffFormContext } from "../StaffFormContext";
-import { Label, Row, Section, TextField } from '../parts';
+import { Label, Row, Section, TextField, digits } from '../parts';
 
 const LISTED = new Set(ROLES.map(r => r.value).filter(Boolean));
 const OTHER = '__other';
@@ -125,6 +125,11 @@ export default function JobTab() {
             </div>
           )}
         </Field>
+        {!(form.daysOff || []).length && (
+          <Row cols={3}>
+            <TextField name='daysOffPerMonth' label='Days off a month' inputMode='numeric' clean={digits} placeholder='None' hint='No fixed weekday: this many paid days off a month (a share of them in a part month). More are not paid.' />
+          </Row>
+        )}
         <datalist id='staff-departments'>
           {DEPARTMENTS.map(d => <option key={d} value={d} />)}
         </datalist>
