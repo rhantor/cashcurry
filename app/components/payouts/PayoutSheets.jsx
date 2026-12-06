@@ -44,7 +44,6 @@ import { currentStaff } from "@/lib/staff/leaving";
 import { useGetBranchSettingsQuery } from "@/lib/redux/api/branchSettingsApiSlice";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { isCompanyRole, voucherLimits } from "@/lib/authz/permissions";
-import SignPad from "@/app/components/common/SignPad";
 import { useGetSingleBranchQuery } from "@/lib/redux/api/branchApiSlice";
 import { selfStamp } from "@/lib/costs/voucherPaper";
 import { personName } from "@/lib/people";
@@ -93,7 +92,6 @@ export function HandOutSheet({
   const [supplier, setSupplier] = useState(null);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const [sig, setSig] = useState(null); // whoever takes the money signs for it (1 Nov)
   const { data: allStaff = [] } = useGetStaffListQuery(
     { companyId, branchId },
     { skip: !open || !companyId || !branchId },
@@ -105,7 +103,6 @@ export function HandOutSheet({
     setStaffId("");
     setName("");
     setErrors({});
-    setSig(null);
     if (preset?.po?.id) {
       // from a purchase order: "Give cash to buy" (17 Nov 2026) — this order, at about what it comes to
       const po = preset.po;
@@ -166,7 +163,6 @@ export function HandOutSheet({
     if (!(Number(amount) > 0)) e.amount = "How much?";
     if (!person && !name.trim()) e.to = "Who took it?";
     if (!purpose.trim()) e.purpose = "What is it for?";
-    if (!sig) e.sig = "They sign for the money first";
     if (kind === "supplier") {
       if (supplier?.mode === "po") {
         if (!supplier.vendorId) e.vendor = "Which supplier?";
@@ -205,7 +201,7 @@ export function HandOutSheet({
         to: person ? { name: fullName(person), staffId: person.id } : { name },
         purpose,
         ...forSupplier,
-        received: receivedStamp(person ? fullName(person) : name, sig),
+        received: receivedStamp(person ? fullName(person) : name, null), // the name, no signature (owner, 7 Dec 2026)
       });
       toast.success("Handed out", {
         description: `${formatMoney(Number(amount), currency)} · the till goes down now`,
@@ -325,11 +321,6 @@ export function HandOutSheet({
             ))}
           </div>
         )}
-        <div className="rounded-2xl border border-line p-4">
-          <p className="mb-2 text-xs text-muted">Received by — hand them the phone to sign for the money.</p>
-          <SignPad value={sig} onChange={setSig} />
-          {errors.sig && <p className="mt-2 text-xs font-medium text-danger">{errors.sig}</p>}
-        </div>
       </div>
     </Sheet>
   );
