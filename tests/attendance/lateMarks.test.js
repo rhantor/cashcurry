@@ -60,6 +60,23 @@ describe("a person's own 'late counted from'", () => {
   });
 });
 
+describe("no late on the weekly day off, and whole minutes", () => {
+  const S = { ...SET, lateMarkAfterMinutes: 10, offDayWorkIsOt: true };
+  it("a day off worked from 19:09 is OT, not late", () => {
+    const off = { ...STAFF, daysOff: [2] }; // Tuesdays; 3 Nov is a Tuesday
+    const d = run(off, S, "19:09");
+    expect([d.offDay, d.lateMinutes]).toEqual([true, 0]);
+    expect(d.notes.some((n) => n.startsWith("Late"))).toBe(false);
+  });
+  it("10 min and some seconds is 10 min: not marked", () => {
+    const punches = [
+      { id: "i", staffId: "s1", type: "in", date: "2026-11-03", timestamp: { seconds: at("2026-11-03", "14:10").seconds + 25 } },
+      { id: "o", staffId: "s1", type: "out", date: "2026-11-03", timestamp: at("2026-11-03", "02:00", true) },
+    ];
+    expect(computeAttendance({ punches, staff: STAFF, settings: S }).days[0].lateMinutes).toBe(0);
+  });
+});
+
 describe("the hours report shows it", () => {
   const S = { ...SET, lateMarkAfterMinutes: 10 };
   const punches = [...day("s1", "2026-11-03", "14:25"), ...day("s1", "2026-11-04", "14:05"), ...day("s1", "2026-11-05", "14:40")];
