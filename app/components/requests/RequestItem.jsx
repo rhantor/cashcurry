@@ -10,6 +10,12 @@ import { roleLabel } from "@/lib/authz/permissions";
 import { REQUEST_TYPES, STAGES, leaveKindLabel, stageOf } from "@/lib/requests/model";
 import { requestSheet } from "@/lib/requests/voucher";
 import VoucherPaper from "@/app/components/costs/VoucherPaper";
+import { useEffect, useState } from "react";
+import { skipToken } from "@reduxjs/toolkit/query";
+import { useBusinessToday } from "@/app/hooks/useRegion";
+import { useGetPayrollRunsQuery } from "@/lib/redux/api/payrollRunApiSlice";
+import { approveMonths } from "@/lib/payroll/deductionMonths";
+import { Chip } from "@/app/components/entry/Choices";
 
 const TYPE_TONE = { advance: "brand", staffLoan: "info", leave: "warning" };
 
@@ -21,6 +27,41 @@ function AfterThis({ free, amount, currency }) {
     <p className={cn("mt-2 rounded-lg px-2.5 py-1.5 text-xs font-medium", left < 0 ? "bg-danger-soft text-danger" : "bg-surface-2 text-muted")}>
       {left < 0 ? `Not enough cash — ${formatMoney(-left, currency)} short` : `After this: ${formatMoney(left, currency)} left in the till`}
     </p>
+  );
+}
+
+const monthText = (m) => (m ? format(parseISO(`${m}-01`), "MMM yyyy") : "");
+
+/**
+ * Approving an advance (7 Dec 2026): which salary it comes off. The request's own
+ * month while that payroll is open (a supervisor may ask for last month), else this
+ * month; last month, this month and the next three to choose from.
+ */
+function TakeBackFrom({ req, value, onChange }) {
+  const today = useBusinessToday();
+  const { data: runs, isLoading } = useGetPayrollRunsQuery(req.companyId && req.branchId ? { companyId: req.companyId, branchId: req.branchId } : skipToken);
+  const { months, pick } = approveMonths(req.deductionMonth, today, runs || []);
+  useEffect(() => {
+    if (!isLoading && !months.includes(value)) onChange(pick);
+  }, [isLoading, pick, value, months.join(), onChange]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (isLoading || !value) return null;
+  const moved = req.deductionMonth && value !== req.deductionMonth;
+  return (
+    <div className="mt-3 rounded-xl border border-line p-3">
+      <p className="mb-2 text-xs font-semibold text-muted">Taken back from which salary</p>
+      <div className="flex flex-wrap gap-2">
+        {months.map((m) => (
+          <Chip key={m} on={value === m} onClick={() => onChange(m)}>
+            {monthText(m)}
+          </Chip>
+        ))}
+      </div>
+      {moved && (
+        <p className="mt-2 text-xs text-muted">
+          {months.includes(req.deductionMonth) ? `Asked for ${monthText(req.deductionMonth)}; it will come off ${monthText(value)} instead.` : `Asked for ${monthText(req.deductionMonth)}, but that payroll is closed. It will come off ${monthText(value)}.`}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -91,6 +132,8 @@ export default function RequestItem({ req, actions = [], onAction, busy, currenc
   ].filter((f) => f?.value);
 
   const asPaper = paper && type?.money;
+  const picksMonth = req.type === "advance" && actions.includes("approve");
+  const [month, setMonth] = useState(null);
   return (
     <Card className="p-4">
       {asPaper && (
@@ -141,6 +184,7 @@ export default function RequestItem({ req, actions = [], onAction, busy, currenc
       ))}
       {/* the till after giving it, for whoever approves (Requested panel, cash roles) */}
       {!isLeave && actions.includes("approve") && <AfterThis free={free} amount={req.amount} currency={currency} />}
+      {picksMonth && <TakeBackFrom req={req} value={month} onChange={setMonth} />}
       {!asPaper && <Trail req={req} />}
       {req.voucher?.image && (
         <a href={req.voucher.image} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">
@@ -157,7 +201,7 @@ export default function RequestItem({ req, actions = [], onAction, busy, currenc
             </Button>
           )}
           {actions.includes("approve") && (
-            <Button icon={Check} className="flex-1" loading={busy} onClick={() => onAction?.("approve", req)}>
+            <Button icon={Check} className="flex-1" loading={busy} onClick={() => onAction?.("approve", req, picksMonth && month ? { deductionMonth: month } : {})}>
               Approve
             </Button>
           )}

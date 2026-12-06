@@ -126,10 +126,12 @@ function AdvanceForm ({ head, staff, staffLoading, companyId, branchId, manager,
   const when = date || today
   const person = staff.find(s => s.id === staffId)
   const self = manager && !!myStaffId && staffId === myStaffId // the approver's own: only ever a request
-  // last month's salary, if it is still open: only for one that takes effect now
+  // last month's salary too, while it is open (7 Dec 2026: requests as well, since the
+  // approver sees the month and changes it if that payroll closes first). Someone who
+  // can't read payroll gets it offered; approving checks it.
   const atOnce = manager && !self
-  const { data: runs = [] } = useGetPayrollRunsQuery(atOnce && companyId && branchId ? { companyId, branchId } : skipToken)
-  const months = deductionMonths(when, runs, { back: atOnce })
+  const { data: runs = [] } = useGetPayrollRunsQuery(companyId && branchId ? { companyId, branchId } : skipToken)
+  const months = deductionMonths(when, runs, { back: true })
   const deductionMonth = months.includes(month) ? month : ym(when) // a month no longer offered falls back
 
   const save = async () => {
@@ -279,7 +281,9 @@ function AdvanceForm ({ head, staff, staffLoading, companyId, branchId, manager,
         </div>
         <p className='mt-2 text-xs text-muted'>
           {deductionMonth < ym(when)
-            ? `Given in ${monthLabel(ym(when))}, taken from the ${monthLabel(deductionMonth)} salary. That payroll isn't finalized yet.`
+            ? atOnce
+              ? `Given in ${monthLabel(ym(when))}, taken from the ${monthLabel(deductionMonth)} salary. That payroll isn't finalized yet.`
+              : `Taken from the ${monthLabel(deductionMonth)} salary. If that payroll is finalized before this is approved, the approver picks another month.`
             : 'Payroll for that month takes it off the pay.'}
         </p>
       </EntrySection>

@@ -27,3 +27,34 @@ describe("which salary an advance can come off", () => {
     expect(deductionMonths("", [])).toEqual([]);
   });
 });
+
+// 7 Dec 2026: supervisors' requests may ask for last month; the approver sees and can change it
+import { approveMonths, monthChange } from "@/lib/payroll/deductionMonths";
+
+describe("the approver's choice of salary", () => {
+  const paidOct = [{ period: "2026-10", status: "paid" }];
+  it("on 7 Dec: Nov (open), Dec and the next three; the asked Nov is picked", () => {
+    expect(approveMonths("2026-11", "2026-12-07", paidOct)).toEqual({ months: ["2026-11", "2026-12", "2027-01", "2027-02", "2027-03"], pick: "2026-11" });
+  });
+  it("Nov's payroll finalized before approving: Nov is gone and this month is picked", () => {
+    const runs = [...paidOct, { period: "2026-11", status: "finalized" }];
+    expect(approveMonths("2026-11", "2026-12-07", runs)).toEqual({ months: ["2026-12", "2027-01", "2027-02", "2027-03"], pick: "2026-12" });
+  });
+  it("an old request asking for a month still open stays on offer", () => {
+    expect(approveMonths("2026-10", "2026-12-07", []).months[0]).toBe("2026-10");
+  });
+});
+
+describe("moving an advance to another salary", () => {
+  it("one instalment: Dec → Nov", () => {
+    const adv = { deductionMonth: "2026-12", installments: [{ index: 1, month: "2026-12", amount: 200, status: "pending" }] };
+    expect(monthChange(adv, "2026-11")).toEqual({ deductionMonth: "2026-11", installments: [{ index: 1, month: "2026-11", amount: 200, status: "pending" }] });
+  });
+  it("several instalments move together; a paid one stays", () => {
+    const adv = { deductionMonth: "2026-12", installments: [{ index: 1, month: "2026-12", status: "paid" }, { index: 2, month: "2027-01", status: "pending" }] };
+    expect(monthChange(adv, "2027-01").installments.map((i) => i.month)).toEqual(["2026-12", "2027-02"]);
+  });
+  it("the same month: nothing to change", () => {
+    expect(monthChange({ deductionMonth: "2026-11" }, "2026-11")).toBeNull();
+  });
+});

@@ -10,7 +10,8 @@ export default function useRequestActions({ companyId, branchId, user }) {
   const [decide] = useDecideRequestMutation();
   const [busyId, setBusyId] = useState(null);
 
-  const run = async (action, req) => {
+  // extra: { deductionMonth } when approving an advance (7 Dec 2026)
+  const run = async (action, req, extra = {}) => {
     const what = REQUEST_TYPES[req.type]?.label.toLowerCase() || "request";
     let reason = "";
     if (action === "reject") {
@@ -21,7 +22,7 @@ export default function useRequestActions({ companyId, branchId, user }) {
 
     setBusyId(req.id);
     try {
-      await decide({ companyId, branchId: req.branchId || branchId, type: sourceOf(req), id: req.id, action, user, reason }).unwrap();
+      await decide({ companyId, branchId: req.branchId || branchId, type: sourceOf(req), id: req.id, action, user, reason, deductionMonth: extra.deductionMonth }).unwrap();
       if (action === "approve") {
         toast.success("Approved", {
           description: REQUEST_TYPES[req.type]?.money ? "It now waits to be paid out." : undefined,
