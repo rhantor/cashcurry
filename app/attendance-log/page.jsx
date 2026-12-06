@@ -11,16 +11,17 @@ import {
 import { useGetStaffListQuery } from "@/lib/redux/api/staffApiSlice";
 import { hereOn } from "@/lib/staff/leaving";
 import { useGetBranchSettingsQuery } from "@/lib/redux/api/branchSettingsApiSlice";
+import { useGetSingleBranchQuery } from "@/lib/redux/api/branchApiSlice";
 import { Clock, LogIn, LogOut, ChevronLeft, ChevronRight, Camera, Download, List, LayoutGrid, Plus, RotateCw, Trash2, Save, UserX } from "lucide-react";
 import { addMonths, endOfMonth, format, parseISO } from "date-fns";
 import { Avatar, Badge, Button, Card, DataTable, DatePicker, EmptyState, Field, Input, Select, Sheet, Skeleton, Tabs, cn } from "@/app/components/ui";
 import { ChoiceCards } from "@/app/components/entry/Choices";
 import StatTiles from "@/app/components/purchases/StatTiles";
 import StatusScreen from "@/app/components/common/StatusScreen";
-import * as XLSX from "xlsx";
 import Cookies from "js-cookie";
 import { computeAttendance, formatDuration, formatHours as fmtHours, toLocalDateStr } from "@/lib/attendance/computeHours";
 import { monthlyHours } from "@/lib/attendance/monthlyBasic";
+import { buildHoursWorkbook, hoursReportFileName, hoursReportPeople } from "@/lib/attendance/hoursReport";
 import { useRegion } from "@/app/hooks/useRegion";
 import { businessDateFor, businessInstant, clockText } from "@/lib/region";
 import { shiftsEnabled } from "@/lib/attendance/shifts";
@@ -101,6 +102,7 @@ export default function AttendanceLogPage() {
   const { data: settings, refetch: refetchSettings } = useGetBranchSettingsQuery(
     !skip ? { companyId, branchId } : { skip: true }
   );
+  const { data: branch } = useGetSingleBranchQuery(!skip ? { companyId, branchId } : { skip: true }, { skip });
   const attendanceSettings = useMemo(() => ({ ...(settings?.attendance || {}), timeZone: tz }), [settings, tz]);
   const shiftsOn = shiftsEnabled(attendanceSettings);
 
@@ -147,6 +149,8 @@ export default function AttendanceLogPage() {
 
   const formatHours = (hours) => fmtHours(hours, attendanceSettings);
 
+  // The hours report (6 Dec 2026): a Summary sheet, then one sheet per person, with the
+  // month's basic — the same numbers payroll's "hours from attendance" brings in
   const handleExport = async () => {
     setIsExporting(true);
     try {
@@ -154,54 +158,15 @@ export default function AttendanceLogPage() {
         toast.warning("No data to export for this month");
         return;
       }
-
-      const reportData = [];
-
-      staffList.forEach(staff => {
-         const myPunches = monthlyPunches.filter(p => p.staffId === staff.id);
-         if (myPunches.length === 0) return;
-
-         const { days } = computeAttendance({
-            punches: myPunches,
-            staff,
-            settings: attendanceSettings,
-            otApprovals: otApprovalsByStaff[staff.id]
-         });
-
-         days.forEach(day => {
-            const [p1, p2, p3] = day.pairs;
-            reportData.push({
-               "Date": day.date,
-               "Name": staff.firstName + " " + staff.lastName,
-               ...(shiftsOn ? { "Shift": day.shift || "—" } : {}),
-               "In 1": p1?.in || "—",
-               "Out 1": p1?.out || "—",
-               "In 2": p2?.in || "—",
-               "Out 2": p2?.out || "—",
-               "In 3": p3?.in || "—",
-               "Out 3": p3?.out || "—",
-               "Worked Hrs": formatHours(day.worked),
-               "Basic Hrs": formatHours(day.basic),
-               "OT Hrs": formatHours(day.ot),
-               "Bonus": day.bonus ? "1.00" : "0.00",
-               "Total": formatHours(day.total),
-               "EST Earnings": (day.total * (Number(staff.basicPerHour) || 0)).toFixed(2),
-               ...(shiftsOn
-                 ? {
-                     "Late (Min)": Math.round(day.lateMinutes),
-                     "Left Early (Min)": Math.round(day.earlyLeaveMinutes),
-                     "Early OT": day.otApproval === "none" ? "—" : day.otApproval,
-                     "Notes": day.notes.join("; ")
-                   }
-                 : {})
-            });
-         });
-      });
-
-      const ws = XLSX.utils.json_to_sheet(reportData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "Time Card");
-      XLSX.writeFile(wb, `TimeCard_${selectedDate.substring(0, 7)}.xlsx`);
+      const XLSX = (await import("xlsx-js-style")).default; // only when asked for
+      const from = `${selectedDate.substring(0, 7)}-01`;
+      const to = toLocalDateStr(endOfMonth(parseISO(from)));
+      const todayHere = businessDateFor(new Date(), attendanceSettings.dayCutoffTime || "00:00", tz);
+      const args = { staffList, punches: monthlyPunches, settings: attendanceSettings, otApprovalsByStaff, from, to, today: todayHere };
+      const people = hoursReportPeople(args);
+      const name = branch?.name || settings?.basic?.name || "Branch";
+      const wb = buildHoursWorkbook(XLSX, { branch: name, ...args, people });
+      XLSX.writeFile(wb, hoursReportFileName(name, from, to));
     } catch (e) {
       console.error(e);
       toast.error("Export failed");
@@ -377,8 +342,8 @@ export default function AttendanceLogPage() {
           <Button variant="secondary" icon={RotateCw} loading={refreshing} onClick={refreshAll}>
             Refresh
           </Button>
-          <Button variant="secondary" icon={Download} loading={isExporting} onClick={handleExport}>
-            Time card
+          <Button variant="secondary" icon={Download} loading={isExporting} onClick={handleExport} title="Excel: a Summary, then each person's days, with the month's basic and OT">
+            Hours report
           </Button>
           {canManage && (
             <Button icon={Plus} onClick={() => openAdd()}>
