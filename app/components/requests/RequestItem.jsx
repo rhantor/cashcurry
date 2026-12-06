@@ -37,7 +37,8 @@ const monthText = (m) => (m ? format(parseISO(`${m}-01`), "MMM yyyy") : "");
  * month while that payroll is open (a supervisor may ask for last month), else this
  * month; last month, this month and the next three to choose from.
  */
-function TakeBackFrom({ req, value, onChange }) {
+// also on the Advance Report's "Change advance" (7 Dec 2026)
+export function TakeBackFrom({ req, value, onChange }) {
   const today = useBusinessToday();
   const { data: runs, isLoading } = useGetPayrollRunsQuery(req.companyId && req.branchId ? { companyId: req.companyId, branchId: req.branchId } : skipToken);
   const { months, pick } = approveMonths(req.deductionMonth, today, runs || []);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deductionMonths, salaryOpen, shiftMonth } from "@/lib/payroll/deductionMonths";
+import { amountChange, deductionMonths, salaryOpen, shiftMonth } from "@/lib/payroll/deductionMonths";
 
 describe("which salary an advance can come off", () => {
   it("the owner's case: on 8 Nov, October's pay still open", () => {
@@ -56,5 +56,23 @@ describe("moving an advance to another salary", () => {
   });
   it("the same month: nothing to change", () => {
     expect(monthChange({ deductionMonth: "2026-11" }, "2026-11")).toBeNull();
+  });
+});
+
+describe("amountChange: the instalments follow a new amount (7 Dec 2026)", () => {
+  const two = { amount: 300, totalPaid: 0, installments: [{ index: 1, month: "2026-11", amount: 150, status: "pending" }, { index: 2, month: "2026-12", amount: 150, status: "pending" }] };
+  it("splits the new amount, the last takes what is left", () => {
+    const out = amountChange(two, 315);
+    expect(out.installments.map((i) => [i.month, i.amount])).toEqual([["2026-11", 158], ["2026-12", 157]]);
+    expect(out.repaymentPerInstallment).toBe(158);
+    expect(out.remainingAmount).toBe(315);
+  });
+  it("one instalment takes it all", () => {
+    expect(amountChange({ amount: 200, installments: [{ month: "2026-11", amount: 200, status: "pending" }] }, 250).installments[0].amount).toBe(250);
+  });
+  it("nothing to do: same amount, no instalments, or some already taken", () => {
+    expect(amountChange(two, 300)).toBeNull();
+    expect(amountChange({ amount: 100 }, 200)).toBeNull();
+    expect(amountChange({ ...two, installments: [{ ...two.installments[0], status: "paid" }, two.installments[1]] }, 400)).toBeNull();
   });
 });

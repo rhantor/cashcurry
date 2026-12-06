@@ -11,6 +11,8 @@ import { Chip } from "@/app/components/entry/Choices";
 import { Avatar, Badge, Button, DatePicker, Field, Sheet, Textarea, confirmDialog, toast } from "@/app/components/ui";
 
 import { personName } from "@/lib/people";
+import { TakeBackFrom } from "@/app/components/requests/RequestItem";
+import { amountChange, monthChange } from "@/lib/payroll/deductionMonths";
 export const ADVANCE_TYPES = { salary: "Salary advance", emergency: "Emergency", personal: "Personal" };
 const STATUS = { pending: "Waiting for approval", approved: "Approved", rejected: "Rejected", closed: "Paid back" };
 
@@ -139,7 +141,7 @@ export function StaffSheet({ staff, branch, money, onClose, onOpen }) {
   );
 }
 
-/** Change an advance that payroll hasn't touched yet: day, amount, type, reason, status, note. */
+/** Change an advance that payroll hasn't touched yet: day, amount, type, reason, status, note, and the salary it comes off (7 Dec 2026). */
 export function AdvanceEditSheet({ a, companyId, branchId, currency, money, onClose }) {
   const [date, setDate] = useState(a.date || "");
   const [amount, setAmount] = useState(a.amount != null ? String(a.amount) : "");
@@ -147,18 +149,24 @@ export function AdvanceEditSheet({ a, companyId, branchId, currency, money, onCl
   const [reason, setReason] = useState(a.reason || "");
   const [status, setStatus] = useState(a.status || "approved");
   const [notes, setNotes] = useState(a.approvalNotes || "");
+  // the salary it is taken back from (older records: the first instalment's month, or the day's)
+  const fromMonth = a.deductionMonth || (a.installments || [])[0]?.month || String(a.date || "").slice(0, 7);
+  const [month, setMonth] = useState(fromMonth);
   const [update, { isLoading }] = useUpdateAdvanceEntryMutation();
 
   const save = async () => {
     if (!(Number(amount) > 0)) return toast.warning("Enter the amount");
     if (!date) return toast.warning("Pick the day");
+    // the salary month, then the amount: the instalments follow both
+    const moved = monthChange({ ...a, deductionMonth: fromMonth }, month) || {};
+    const changes = { ...moved, ...(amountChange({ ...a, ...moved }, amount) || {}) };
     try {
       await update({
         companyId,
         branchId,
         id: a.id,
         user: getSessionUser(),
-        data: { amount: Number(amount), advanceType: type, reason: reason.trim(), date, status, approvalNotes: notes.trim() },
+        data: { amount: Number(amount), advanceType: type, reason: reason.trim(), date, status, approvalNotes: notes.trim(), ...changes },
       }).unwrap();
       toast.success("Advance updated", { description: `${a.staffName || "Staff"} · ${money(amount)}` });
       onClose();
@@ -201,6 +209,10 @@ export function AdvanceEditSheet({ a, companyId, branchId, currency, money, onCl
             {l}
           </Chip>
         ))}
+      </div>
+
+      <div className="mt-2">
+        <TakeBackFrom req={{ companyId, branchId, deductionMonth: fromMonth }} value={month} onChange={setMonth} />
       </div>
 
       <Field label="Reason" className="mt-5">
