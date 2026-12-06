@@ -66,7 +66,7 @@ export default function ShiftRulesSection({ value, patch, can }) {
         <ul className="space-y-1.5 text-xs font-medium text-muted">
           <li>• Arriving less than the threshold early → paid from shift start (no OT, not late).</li>
           <li>• Arriving at or beyond it → a pending Early-OT request in the Requested Panel; approved pays from the actual punch-in.</li>
-          <li>• Arriving after shift start → paid from the actual punch-in; marked late when more than the Mark Late After minutes (a person's &quot;Late counted from&quot; time, if set, is used instead of their start).</li>
+          <li>• Arriving after shift start → paid from the actual punch-in; marked late when more than the Mark Late After minutes (a person&apos;s &quot;Late counted from&quot; time, if set, is used instead of their start).</li>
           <li>• Leaving within the grace window → still paid the full shift; earlier than that → paid actual hours.</li>
           <li>• Staying past shift end → automatic OT, no approval needed.</li>
           <li>• A shift ending before it starts (e.g. 14:00 → 02:00) crosses midnight; set Day Cutoff Time above it.</li>
