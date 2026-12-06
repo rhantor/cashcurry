@@ -95,6 +95,11 @@ export default function AttendanceTab() {
               <TextField name='shiftEnd' label='Ends' type='time' />
               <TextField name='shiftBreakMinutes' label='Unpaid break' inputMode='numeric' clean={digits} placeholder='0' suffix={<span className='pr-2 text-sm text-subtle'>min</span>} />
             </Row>
+            {staffShift && (
+              <Row cols={3}>
+                <TextField name='lateFrom' label='Late counted from' type='time' hint='Only if they may come later than the start (e.g. their break is the first hour). Hours are not changed.' />
+              </Row>
+            )}
             <p className='text-xs text-subtle'>
               {staffShift
                 ? 'Lateness and OT are counted against these times. Coming in well before the start needs approval to count as OT.'
