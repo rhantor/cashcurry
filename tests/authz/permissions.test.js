@@ -21,6 +21,12 @@ describe("the owner's decisions", () => {
     expect(can("accountant", "advances.approve")).toBe(false);
   });
 
+  it("supervisor decides early OT (7 Dec 2026) and opens the Requested Panel for it, but no advances, leave or vouchers", () => {
+    expect(who("attendance.ot")).toEqual(["owner", "superAdmin", "gm", "branchAdmin", "manager", "supervisor"]);
+    expect(canOpen("supervisor", "/requested-panel")).toBe(true);
+    for (const c of ["advances.approve", "costs.approve", "attendance.manage"]) expect(can("supervisor", c)).toBe(false);
+  });
+
   it("supervisor and in-charge add a new vendor bill, but don't pay bills or see the due list (13 Nov)", () => {
     for (const r of ["supervisor", "inCharge"]) {
       expect(can(r, "purchases.billAdd")).toBe(true);

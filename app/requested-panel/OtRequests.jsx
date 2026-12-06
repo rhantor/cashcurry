@@ -18,7 +18,7 @@ const day = (v) => {
   return d && isValid(d) ? format(d, "EEE, d MMM yyyy") : "";
 };
 
-export default function OtRequests({ loading, error, errorDetail, errorMsg, items, workingId, onAction, canApprove }) {
+export default function OtRequests({ loading, error, errorDetail, errorMsg, items, workingId, onAction, canApprove, myStaffId = "" }) {
   if (error) {
     // Firestore's own message — the usual cause is that the otRequests
     // security rule hasn't been deployed yet.
@@ -56,7 +56,8 @@ export default function OtRequests({ loading, error, errorDetail, errorMsg, item
           ]}
           note={`Approve to pay the extra ${req.earlyMinutes} min as overtime. Reject to pay this day from the shift start.`}
           busy={workingId === req.id}
-          canApprove={canApprove}
+          // never their own early OT: someone else decides it
+          canApprove={canApprove && !(myStaffId && req.staffId === myStaffId)}
           onApprove={() => onAction(req, "approved")}
           onReject={() => onAction(req, "rejected")}
         />

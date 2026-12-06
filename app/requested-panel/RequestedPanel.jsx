@@ -28,7 +28,7 @@ import CashInHand, { seesCash } from "@/app/components/requests/CashInHand";
 import { useLivePayouts } from "@/lib/payouts/client";
 import OtRequests from "./OtRequests";
 import { confirmDialog, promptDialog } from "@/app/components/ui/notify";
-import { Button, Skeleton, Tabs } from "@/app/components/ui";
+import { Button, EmptyState, Skeleton, Tabs } from "@/app/components/ui";
 import { CountBadge } from "@/app/components/shell/SideNav";
 
 import { personName } from "@/lib/people";
@@ -49,7 +49,7 @@ export default function RequestedPanel() {
   // in-charge sees only what they approve: vouchers (4.9)
   const canRequests = can(user?.role, "advances.approve");
   const canVouchers = can(user?.role, "costs.approve");
-  // the kiosk login: early OT only (11 Nov 2026)
+  // the kiosk login: early OT only (11 Nov 2026); supervisors too (7 Dec 2026)
   const canOt = can(user?.role, "attendance.ot");
   const [activeTab, setActiveTab] = useState(canRequests ? "advance" : canVouchers ? "vouchers" : "ot");
   // a notification opens its own tab: /requested-panel?tab=bills
@@ -205,6 +205,7 @@ export default function RequestedPanel() {
   const handleOtAction = async (req, action) => {
     setOtErrorMsg("");
     if (!["approved", "rejected"].includes(action)) return;
+    if (user?.staffId && req.staffId === user.staffId) return; // never their own
     if (action === "rejected" && !(await sureToReject("early overtime"))) return;
     setOtWorkingId(req.id);
     try {
@@ -231,11 +232,13 @@ export default function RequestedPanel() {
     }
   };
 
-  // The OT tab disappears if shifts get turned off while it's open.
-  const currentTab =
-    activeTab === "ot" && (!otTabEnabled || !canOt) ? (canRequests ? "advance" : "vouchers")
-    : !canRequests && !["vouchers", "bills", "ot"].includes(activeTab) ? (canVouchers ? "vouchers" : "ot")
-    : activeTab;
+  // Only the tabs this person decides; the OT tab disappears if shifts get turned off.
+  const tabsHere = [
+    ...(canRequests ? ["advance", "loan"] : []),
+    ...(canOt && otTabEnabled ? ["ot"] : []),
+    ...(canVouchers ? ["bills", "vouchers"] : []),
+  ];
+  const currentTab = tabsHere.includes(activeTab) ? activeTab : tabsHere[0] || null;
 
   if (!companyId || !branchId) return <Skeleton className="m-6 h-64" rounded="rounded-2xl" />;
 
@@ -260,6 +263,10 @@ export default function RequestedPanel() {
           ]}
         />
       </div>
+
+      {!currentTab && (
+        <EmptyState title="Nothing to decide" description="Early OT shows here only when the branch uses shifts (Settings → Shift Rules)." />
+      )}
 
       {/* Panels */}
       {currentTab === "advance" && <PayOutQueue companyId={companyId} branchId={branchId} user={user} />}
@@ -296,6 +303,7 @@ export default function RequestedPanel() {
           workingId={otWorkingId}
           onAction={handleOtAction}
           canApprove={canOt}
+          myStaffId={user?.staffId || ""}
         />
       )}
     </div>

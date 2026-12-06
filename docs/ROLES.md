@@ -111,6 +111,7 @@ Branch settings**, though the database lets the owner change staff and settings.
 | Staff records | M | M | M | M | M | V (names only) | — | — | — | own profile |
 | Staff pay & bank details | V | V | V | V | V | — | V | — | — | own |
 | Attendance log | M | M | M | M | M | V | — | V | — | own |
+| Early OT from the kiosk: approve / reject (7 Dec 2026: supervisor too, never their own; the kiosk login also decides) | A | A | A | A | A | — | — | A | — | — |
 | Kiosk | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | punch |
 | Branch settings (non-money) | M | M | M | M | M | — | — | — | — | — |
 | Money settings (opening balances, currency, time zone, day end) | M | M | — | M | — | — | — | — | — | — |

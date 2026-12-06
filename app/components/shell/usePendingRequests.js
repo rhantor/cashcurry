@@ -24,16 +24,18 @@ import { canReviewBill } from "@/lib/payouts/model";
  *
  * `branchIds`: every branch for a company role, else just the branch.
  */
-export default function usePendingRequests({ companyId, branchId, role, uid, branchIds }) {
+export default function usePendingRequests({ companyId, branchId, role, uid, staffId, branchIds }) {
   // a company role may have no branch picked yet: its inbox still lists every branch
   const allBranches = (branchIds?.length ? branchIds : [branchId]).filter(Boolean);
   const key = allBranches.join(",");
   const requestsOn = can(role, "advances.approve") && !!companyId && allBranches.length > 0;
   const here = !!companyId && !!branchId; // the branch being viewed, for its own lists
   const costsOn = can(role, "costs.approve") && here;
-  const enabled = requestsOn || costsOn;
-  const { data: settings } = useGetBranchSettingsQuery(requestsOn && here ? { companyId, branchId } : skipToken);
-  const ot = requestsOn && here && shiftsEnabled(settings?.attendance);
+  // early OT: approvers, the kiosk login and (7 Dec 2026) supervisors
+  const otOn = can(role, "attendance.ot") && here;
+  const { data: settings } = useGetBranchSettingsQuery(otOn ? { companyId, branchId } : skipToken);
+  const ot = otOn && shiftsEnabled(settings?.attendance);
+  const enabled = requestsOn || costsOn || ot;
   const [counts, setCounts] = useState({ requests: 0, loans: 0, ot: 0, bills: 0, vouchers: 0 });
 
   useEffect(() => {
@@ -69,8 +71,8 @@ export default function usePendingRequests({ companyId, branchId, role, uid, bra
       }
       // Company-level loans between branches: only those asked of this branch.
       if (here) stops.push(watch(pending(collection(db, "companies", companyId, "loans")), "loans", (l) => (l.requestedToBranchId ?? l.toBranchId) === branchId));
-      if (ot) stops.push(watch(pending(collection(db, ...base(branchId), "otRequests")), "ot"));
     }
+    if (ot) stops.push(watch(pending(collection(db, ...base(branchId), "otRequests")), "ot", (r) => !staffId || r.staffId !== staffId));
     if (costsOn) {
       const payouts = collection(db, ...base(branchId), "payouts");
       const me = { uid, role };
@@ -80,7 +82,7 @@ export default function usePendingRequests({ companyId, branchId, role, uid, bra
       );
     }
     return () => stops.forEach((stop) => stop());
-  }, [enabled, requestsOn, costsOn, here, companyId, branchId, ot, key, uid, role]);
+  }, [enabled, requestsOn, costsOn, here, companyId, branchId, ot, key, uid, staffId, role]);
 
   return { ...counts, total: counts.requests + counts.loans + counts.ot + counts.bills + counts.vouchers };
 }
