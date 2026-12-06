@@ -110,6 +110,7 @@ export const EMPTY_FORM = {
   shiftBreakMinutes: '',
   // late is counted from this time instead of the shift start (marking only; 7 Dec 2026)
   lateFrom: '',
+  overtime: '',
   hasPaidBreak: false,
   requireFullShiftForBreak: false,
   fullShiftHours: 7.5,

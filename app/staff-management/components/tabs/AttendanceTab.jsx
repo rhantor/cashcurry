@@ -3,11 +3,16 @@
 import { useState } from 'react';
 import { Clock, Eye, EyeOff, KeyRound, MoonStar, Shuffle } from 'lucide-react';
 import { useStaffFormContext } from "../StaffFormContext";
-import { Choice, Row, Section, TextField, ToggleRow, decimal, digits } from '../parts';
+import { Choice, Row, Section, SelectField, TextField, ToggleRow, decimal, digits } from '../parts';
 
 const EMPLOYMENT = [
   { value: 'full-time', label: 'Full-time · salary + OT' },
   { value: 'part-time', label: 'Part-time · by the hour' },
+];
+// staff.overtime (7 Dec 2026): empty = the branch's rules
+const OVERTIME = [
+  { value: 'afterShift', label: 'Only after the shift ends' },
+  { value: 'none', label: 'No overtime (shift times only)' },
 ];
 const PERIODS = [
   { value: 'weekly', label: 'Weekly (Mon–Sun)' },
@@ -98,6 +103,7 @@ export default function AttendanceTab() {
             {staffShift && (
               <Row cols={3}>
                 <TextField name='lateFrom' label='Late counted from' type='time' hint='Only if they may come later than the start (e.g. their break is the first hour). Hours are not changed.' />
+                <SelectField name='overtime' label='Overtime' placeholder='As the branch' options={OVERTIME} hint='For staff whose punches include travel: early or late punches are not counted.' className='sm:col-span-2' />
               </Row>
             )}
             <p className='text-xs text-subtle'>
