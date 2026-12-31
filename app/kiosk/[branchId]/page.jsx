@@ -13,7 +13,7 @@ import { auth } from "@/lib/firebase";
 import useSession from "@/app/hooks/useSession";
 import useRetryOnError from "@/app/hooks/useRetryOnError";
 import { useGetSingleBranchQuery } from "@/lib/redux/api/branchApiSlice";
-import { clearKiosk, kioskBranch, kioskToken, setKiosk, tabletZone } from "@/lib/attendance/kioskClient";
+import { clearKiosk, kioskBranch, kioskToken, setKiosk, stopKiosk, tabletZone } from "@/lib/attendance/kioskClient";
 import { Button, Card, CardBody, Field, Input, confirmDialog, toast } from "@/app/components/ui";
 import { can } from "@/lib/authz/permissions";
 import { onKioskAddress } from "@/lib/shell/kioskAddress";
@@ -85,7 +85,9 @@ export default function KioskSetup() {
     try {
       // a tablet that was another branch's kiosk stops being it
       const { token } = await call("POST", { companyId, branchId, name, timeZone: tabletZone() });
-      clearKiosk();
+      // set up again for the same branch: punches still waiting on it are kept and sent
+      const was = kioskBranch();
+      clearKiosk({ keepPunches: was?.branchId === branchId && was?.companyId === companyId });
       setKiosk(token, { companyId, branchId });
       router.push("/clock");
     } catch (e) {
@@ -101,7 +103,7 @@ export default function KioskSetup() {
     } catch {
       /* gone already: still forget it here */
     }
-    clearKiosk();
+    stopKiosk();
     setHere(false);
     list();
   };

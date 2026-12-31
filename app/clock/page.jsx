@@ -10,7 +10,7 @@ import Link from "next/link";
 import { Check, ChevronLeft, Delete, Fingerprint, KeyRound, Loader2, LogIn, LogOut, RotateCw, ScanFace, Search, Wifi, WifiOff, X } from "lucide-react";
 import { roleLabelOf } from "@/app/staff-management/lib/constants";
 import { verifyBiometric } from "@/lib/attendance/biometric";
-import { cachedState, clearDropped, dropped, identify, keep, kioskToken, loadState, punchId, queued, readSpeed, sendKept, sendPunch, snapshot, writeSpeed } from "@/lib/attendance/kioskClient";
+import { cachedState, clearDropped, dropped, holdStorage, identify, keep, kioskToken, loadState, punchId, queued, readSpeed, restoreKiosk, sendKept, sendPunch, snapshot, writeSpeed } from "@/lib/attendance/kioskClient";
 import { addSpeed, isSlow, speedSummary, timeToReload } from "@/lib/attendance/kioskSpeed";
 
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
@@ -150,12 +150,15 @@ export default function KioskTablet() {
 
   const refresh = useCallback(async () => {
     try {
+      // its key is gone from this page's storage: the server may still know this tablet
+      if (!kioskToken() && !(await restoreKiosk())) return setNotSetUp(true);
       // about every 10 minutes the tablet says how fast it reads faces (the manager's list of tablets shows it)
       const due = Date.now() - speedSent.current > 10 * 60000;
       const s = await loadState(due ? { speed: speedSummary(readSpeed(), { upHours: upHours() }) } : {});
       if (due) speedSent.current = Date.now();
       if (!openedDay.current) openedDay.current = s.today || null;
       setState(s);
+      setNotSetUp(false);
       setOnline(true);
     } catch (e) {
       if (e.notSetUp) setNotSetUp(true);
@@ -191,7 +194,7 @@ export default function KioskTablet() {
   };
 
   useEffect(() => {
-    if (!kioskToken()) return setNotSetUp(true);
+    holdStorage();
     setState(cachedState());
     setWaiting(queued().length);
     refresh().then(flush);
@@ -258,7 +261,7 @@ export default function KioskTablet() {
       video.current.srcObject = stream;
       video.current.play().catch(() => {});
     }
-  }, [stream]);
+  }, [stream, notSetUp]);
 
   useEffect(() => {
     if (!done) return;
@@ -417,6 +420,7 @@ export default function KioskTablet() {
         <h1 className="text-2xl font-black">This tablet is not a kiosk yet</h1>
         <p className="max-w-md text-white/60">Sign in on this tablet with the branch&apos;s kiosk login (or a manager), open <b>Open Kiosk</b> and tap <b>Use this tablet as the kiosk</b>. After that nobody needs to sign in here.</p>
         <Link href="/kiosk" className="rounded-2xl bg-white px-6 py-3 font-bold text-gray-950">Set up this tablet</Link>
+        <button type="button" onClick={refresh} className="rounded-2xl bg-white/10 px-6 py-3 font-bold text-white/80">It was a kiosk — check again</button>
       </main>
     );
   }

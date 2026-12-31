@@ -3,6 +3,7 @@ import admin from "firebase-admin";
 import { adminDb } from "@/lib/server/firebaseAdmin";
 import { hashToken, newToken } from "@/lib/server/hires";
 import { callerMay, deviceRef } from "@/lib/server/kiosk";
+import { dropKey, keepKey } from "@/lib/server/kioskKey";
 import { isValidTimeZone } from "@/lib/region/businessDay";
 import { personName } from "@/lib/people";
 
@@ -30,7 +31,7 @@ export async function POST(req) {
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       createdBy: { uid: who.caller.uid, name: personName(who.me) || who.me.username || "" },
     });
-    return NextResponse.json({ token });
+    return keepKey(req, NextResponse.json({ token }), token);
   } catch (e) {
     console.error("[kiosk devices]", e);
     return fail(500, "Couldn't set up this tablet.");
@@ -75,7 +76,8 @@ export async function DELETE(req) {
     const snap = await ref.get();
     if (!snap.exists || snap.data().companyId !== companyId || snap.data().branchId !== branchId) return fail(404, "No such tablet here.");
     await ref.delete();
-    return NextResponse.json({ ok: true });
+    const done = NextResponse.json({ ok: true });
+    return body.token ? dropKey(req, done) : done; // the tablet itself: it forgets its key too
   } catch (e) {
     console.error("[kiosk devices]", e);
     return fail(500, "Couldn't remove the tablet.");

@@ -8,8 +8,10 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { ArrowRight, Eye, EyeOff, FlaskConical, KeyRound, Lock, ShieldCheck, UserRound } from "lucide-react";
 import { useLoginMutation } from "@/lib/redux/api/authApiSlice";
 import { USE_EMULATOR } from "@/lib/firebase";
+import Cookies from "js-cookie";
+import useSession from "@/app/hooks/useSession";
 import { signedIn, takeSignOutReason } from "@/lib/session";
-import { afterSignIn } from "@/lib/shell/kioskAddress";
+import { afterSignIn, onKioskAddress } from "@/lib/shell/kioskAddress";
 import { readPendingSignup } from "@/lib/signupPending";
 import BrandPanel, { Globe } from "@/app/components/auth/BrandPanel";
 import { Button, Logo, cn } from "@/app/components/ui";
@@ -106,6 +108,19 @@ export default function LoginPage() {
   }, []);
   const [login, { isLoading }] = useLoginMutation();
   const router = useRouter();
+  // The kiosk login stays signed in (owner, 1 Jan 2027): sent here only because the
+  // tablet lost its cookies, it goes straight on. Once a minute at most, so it can't go round.
+  const { status, user } = useSession();
+  useEffect(() => {
+    if (status !== "signedIn" || isLoading || done || !(user?.role === "kiosk" || onKioskAddress())) return;
+    try {
+      if (Cookies.get("isLoggedIn") !== "true" || Date.now() - Number(sessionStorage.getItem("cc.loginSkipped") || 0) < 60000) return;
+      sessionStorage.setItem("cc.loginSkipped", String(Date.now()));
+    } catch {
+      return;
+    }
+    window.location.replace(afterSignIn());
+  }, [status, user, isLoading, done]);
   const shake = useAnimationControls(); // the form shakes on each failed try
   const fail = (message) => {
     setError(message);
