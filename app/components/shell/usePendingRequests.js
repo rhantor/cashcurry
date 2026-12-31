@@ -8,6 +8,7 @@ import { shiftsEnabled } from "@/lib/attendance/shifts";
 import { can } from "@/lib/authz/permissions";
 import { canDecideVoucher } from "@/lib/costs/vouchers";
 import { canReviewBill } from "@/lib/payouts/model";
+import { onKioskAddress } from "@/lib/shell/kioskAddress";
 
 /**
  * How many things wait for this person's decision — the same lists the
@@ -28,9 +29,10 @@ export default function usePendingRequests({ companyId, branchId, role, uid, sta
   // a company role may have no branch picked yet: its inbox still lists every branch
   const allBranches = (branchIds?.length ? branchIds : [branchId]).filter(Boolean);
   const key = allBranches.join(",");
-  const requestsOn = can(role, "advances.approve") && !!companyId && allBranches.length > 0;
+  const money = !onKioskAddress(); // the kiosk's own address shows early overtime only
+  const requestsOn = money && can(role, "advances.approve") && !!companyId && allBranches.length > 0;
   const here = !!companyId && !!branchId; // the branch being viewed, for its own lists
-  const costsOn = can(role, "costs.approve") && here;
+  const costsOn = money && can(role, "costs.approve") && here;
   // early OT: approvers, the kiosk login and (7 Dec 2026) supervisors
   const otOn = can(role, "attendance.ot") && here;
   const { data: settings } = useGetBranchSettingsQuery(otOn ? { companyId, branchId } : skipToken);

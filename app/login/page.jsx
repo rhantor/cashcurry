@@ -9,6 +9,7 @@ import { ArrowRight, Eye, EyeOff, FlaskConical, KeyRound, Lock, ShieldCheck, Use
 import { useLoginMutation } from "@/lib/redux/api/authApiSlice";
 import { USE_EMULATOR } from "@/lib/firebase";
 import { signedIn, takeSignOutReason } from "@/lib/session";
+import { afterSignIn } from "@/lib/shell/kioskAddress";
 import { readPendingSignup } from "@/lib/signupPending";
 import BrandPanel, { Globe } from "@/app/components/auth/BrandPanel";
 import { Button, Logo, cn } from "@/app/components/ui";
@@ -123,7 +124,7 @@ export default function LoginPage() {
       setDone(true);
       // A full load, so the server sees the new sign-in. The router may remember "/" from
       // before it, when that still meant "go to sign-in", and stay here for good.
-      setTimeout(() => window.location.replace("/"), 650);
+      setTimeout(() => window.location.replace(afterSignIn()), 650);
     } catch (err) {
       fail(friendly(err.message, looksLikeStaffId(user)));
     }
