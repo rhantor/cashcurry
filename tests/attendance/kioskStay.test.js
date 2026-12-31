@@ -48,6 +48,22 @@ describe("a kiosk tablet stays set up", () => {
     expect(await sendKept()).toEqual({ sent: 0, refused: 0, left: 1 });
   });
 
+  it("sends each waiting punch once, and keeps one made while sending", async () => {
+    keep({ id: "p1" });
+    let first = true;
+    fetch.mockImplementation(async () => {
+      if (first) keep({ id: "p2" }); // someone types a PIN meanwhile
+      const slow = first;
+      first = false;
+      return answer(slow ? 200 : 503, { ok: true });
+    });
+    const [a, b] = await Promise.all([sendKept(), sendKept()]);
+    expect(a).toEqual({ sent: 1, refused: 0, left: 1 });
+    expect(b).toEqual(a);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(queued()[0].id).toBe("p2");
+  });
+
   it("keeps waiting punches when set up again for the same branch, not for another", () => {
     keep({ id: "p1" });
     clearKiosk({ keepPunches: true });
