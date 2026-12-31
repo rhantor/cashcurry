@@ -146,6 +146,7 @@ export default function KioskTablet() {
   const [camTry, setCamTry] = useState(0); // the camera didn't start: tried again now and then
   const [readerTry, setReaderTry] = useState(0); // …and the face reader
   const lastMiss = useRef(null); // { descriptor, at, tries }: the camera looked and didn't know them
+  const thawed = useRef(0); // when a frozen camera was last started again
   const justDone = useRef(null); // { staffId, name, at }
   const taps = useRef({ n: 0, t: 0 });
   const openedAt = useRef(Date.now()); // how long this page has been open (an iPad kiosk is never reloaded by hand)
@@ -290,15 +291,31 @@ export default function KioskTablet() {
   // the camera stopped or froze (another app took it, the iPad slept): start it again
   useEffect(() => {
     if (!stream) return;
-    let last = -1;
+    let last = null;
     let still = 0;
+    // A live camera's picture is never twice the same (it has noise); the video's own clock
+    // may run on over a frozen one. So the middle of the picture is compared.
+    const c = document.createElement("canvas");
+    c.width = c.height = 48;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    const picture = (v) => {
+      g.drawImage(v, v.videoWidth / 2 - 24, v.videoHeight / 2 - 24, 48, 48, 0, 0, 48, 48);
+      return g.getImageData(0, 0, 48, 48).data.join();
+    };
     const t = setInterval(() => {
       const v = video.current;
       if (document.visibilityState !== "visible" || !v) return;
+      if (!stream.getVideoTracks().some((x) => x.readyState === "live")) return setStream(null);
       if (v.paused) v.play().catch(() => {});
-      still = v.currentTime === last ? still + 1 : 0;
-      last = v.currentTime;
-      if (still >= 3 || !stream.getVideoTracks().some((x) => x.readyState === "live")) setStream(null);
+      if (!v.videoWidth) return;
+      const now = picture(v);
+      still = now === last ? still + 1 : 0;
+      last = now;
+      // a covered lens is still too: not again and again
+      if (still >= 3 && Date.now() - thawed.current > 5 * 60000) {
+        thawed.current = Date.now();
+        setStream(null);
+      }
     }, 4000);
     return () => clearInterval(t);
   }, [stream]);
@@ -350,12 +367,15 @@ export default function KioskTablet() {
       if (dead) return;
       let pause = 900;
       try {
+        if (lost()) {
+          broken = 5; // no use looking
+          return;
+        }
         if (!video.current?.videoWidth) return;
         const t0 = performance.now();
         const f = await wait(reader(video.current, { near: NEAR }), 20000); // a quick look; the face is read only when near
         if (dead) return;
         broken = 0;
-        if (lost()) broken = 5;
         measure(f?.descriptor ? "read" : "look", performance.now() - t0);
         if (!f || !f.descriptor || f.size < NEAR) {
           misses.current = 0;
@@ -397,7 +417,7 @@ export default function KioskTablet() {
           pause = misses.current < 5 ? 100 : 2000; // still not known: they are at the PIN by now
         }
       } catch {
-        broken += 1; // a bad frame: the next one
+        broken = lost() ? 5 : broken + 1; // a bad frame: the next one
       } finally {
         if (!dead) {
           if (broken >= 5) heal();
