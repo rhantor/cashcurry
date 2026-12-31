@@ -40,7 +40,7 @@ function SpeedLine({ speed }) {
   const slow = isSlow(speed);
   return (
     <p className={`text-xs ${slow ? "font-semibold text-danger" : "text-muted"}`} data-kiosk-speed>
-      Faces {speed.date}: read {secs(speed.readMs)} · answer {secs(speed.answerMs)}{speed.reads ? ` · ${speed.reads} read` : ""}{speed.upHours != null ? ` · open ${Math.round(speed.upHours)} h` : ""}
+      Faces {speed.date}:{speed.known ? ` name shown after ${secs(speed.waitMs)}, known ${speed.known} times, missed ${speed.misses} ·` : ""} read {secs(speed.readMs)} · answer {secs(speed.answerMs)}{speed.reads ? ` · ${speed.reads} read` : ""}{speed.upHours != null ? ` · open ${Math.round(speed.upHours)} h` : ""}
       {slow ? " — slow: tap Refresh on the tablet" : ""}
     </p>
   );

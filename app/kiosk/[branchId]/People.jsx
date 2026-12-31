@@ -9,9 +9,10 @@ import { auth } from "@/lib/firebase";
 import { useGetStaffListQuery } from "@/lib/redux/api/staffApiSlice";
 import { currentStaff } from "@/lib/staff/leaving";
 import useRetryOnError from "@/app/hooks/useRetryOnError";
+import { LOOKS, isNewLook } from "@/lib/attendance/face";
 import { Avatar, Badge, Button, Sheet, confirmDialog, toast } from "@/app/components/ui";
 
-const SAMPLES = 5;
+const SAMPLES = LOOKS.length;
 const NEAR = 0.2;
 
 async function api(path, method, body, query = "") {
@@ -71,22 +72,27 @@ function FaceSheet({ person, companyId, branchId, onClose, onSaved }) {
     setSamples([]);
     const { readFace } = await import("@/lib/face/human");
     const got = [];
-    const until = Date.now() + 25000;
+    const until = Date.now() + 60000;
+    let asked = Date.now(); // when this look was asked for
+    setStatus(LOOKS[0]);
     while (got.length < SAMPLES && Date.now() < until && !stop.current) {
       try {
         const f = await readFace(video.current);
-        if (!f) setStatus("Look straight at the camera");
+        if (!f) setStatus(got.length ? `${LOOKS[got.length]} (I can't see the face)` : LOOKS[0]);
         else if (f.count > 1) setStatus("Only one person in front of the camera, please");
         else if (f.size < NEAR) setStatus("Come a little closer");
+        // time to turn, and really a different look (after 6 s it is taken as it is)
+        else if (got.length && (Date.now() - asked < 1200 || (!isNewLook(f.descriptor, got) && Date.now() - asked < 6000))) setStatus(LOOKS[got.length]);
         else {
           got.push(f.descriptor);
           setSamples([...got]);
-          setStatus(`Got ${got.length} of ${SAMPLES} — move your head a little`);
+          asked = Date.now();
+          if (got.length < SAMPLES) setStatus(LOOKS[got.length]);
         }
       } catch {
         /* a bad frame */
       }
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 300));
     }
     setStatus(got.length >= SAMPLES ? "Done — save it" : "Couldn't get clear pictures. Better light helps; try again.");
     setTaking(false);
@@ -122,7 +128,7 @@ function FaceSheet({ person, companyId, branchId, onClose, onSaved }) {
           </div>
           <label className="flex items-start gap-2 rounded-xl bg-surface-2 p-3 text-sm text-fg">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4" />
-            <span>{person.firstName} agrees that their face is used to clock in and out here. It is kept only for attendance and removed when they leave.</span>
+            <span>{person.firstName} agrees that their face is used to clock in and out here. It is kept only for attendance and removed when they leave. When the camera misses them and they use their PIN, it may add how they looked then.</span>
           </label>
           <div className="flex gap-2">
             <Button variant="secondary" className="flex-1" icon={ScanFace} loading={taking} disabled={["No camera", "Starting", "Getting", "Couldn't load"].some((x) => status.startsWith(x))} onClick={take}>
@@ -142,6 +148,7 @@ export default function KioskPeople({ companyId, branchId }) {
   const { data: allStaff = [], isLoading, isError: staffFailed, refetch } = staffQ;
   const staff = currentStaff(allStaff); // not those who left the job
   const [faces, setFaces] = useState(null); // { staffId: { at, by } }
+  const [misses, setMisses] = useState({}); // { staffId: { face, missed, often } }, the last 7 days
   const [enrol, setEnrol] = useState(null);
   const [busy, setBusy] = useState(null);
 
@@ -150,6 +157,7 @@ export default function KioskPeople({ companyId, branchId }) {
     try {
       const r = await api("/api/kiosk/faces", "GET", null, `?companyId=${encodeURIComponent(companyId)}&branchId=${encodeURIComponent(branchId)}`);
       setFaces(Object.fromEntries(r.faces.map((f) => [f.staffId, f])));
+      setMisses(r.misses || {});
     } catch (e) {
       setFaces({});
       toast.error(e.message);
@@ -188,6 +196,8 @@ export default function KioskPeople({ companyId, branchId }) {
   };
 
   const sorted = [...staff].sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
+  // the camera keeps missing them since their face was taken
+  const redo = faces ? sorted.filter((p) => faces[p.id]?.current && misses[p.id]?.often) : [];
   const withFace = faces ? sorted.filter((p) => faces[p.id]?.current).length : 0;
 
   return (
@@ -197,6 +207,11 @@ export default function KioskPeople({ companyId, branchId }) {
         {faces && <p className="text-xs text-muted">{withFace} of {sorted.length} with a face</p>}
       </div>
       <p className="text-sm text-muted">Face first: staff stand in front of the kiosk and their name comes up. Anyone without a face — or when the internet is down — uses their PIN.</p>
+      {redo.length > 0 && (
+        <p className="rounded-xl bg-warning-soft px-3 py-2 text-sm text-fg" data-face-redo>
+          <b>Take these faces again:</b> {redo.map((p) => p.firstName).join(", ")}. In the last 7 days the camera often didn&apos;t know them.
+        </p>
+      )}
       {isLoading || faces === null ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : (
@@ -209,6 +224,7 @@ export default function KioskPeople({ companyId, branchId }) {
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {faces[p.id]?.current ? <Badge tone="success">Face added</Badge> : faces[p.id] ? <Badge tone="warning">Take the face again</Badge> : <Badge>No face</Badge>}
                   {/^\d{4}$/.test(String(p.pinCode || "")) ? <Badge tone="info">PIN set</Badge> : <Badge tone="warning">No PIN</Badge>}
+                  {misses[p.id]?.missed > 0 && <Badge tone={misses[p.id].often ? "warning" : "neutral"}>Camera missed {misses[p.id].missed} of {misses[p.id].missed + misses[p.id].face}</Badge>}
                 </div>
               </div>
               {/* on a phone the buttons go on their own line */}

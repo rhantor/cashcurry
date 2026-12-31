@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESCRIPTOR_LENGTH, LOOKALIKE_DISTANCE, MATCH_DISTANCE, bestMatch, cleanDescriptor, cleanSamples, distance, isTheirs, lookalike, packSamples, unpackSamples } from "@/lib/attendance/face";
+import { DESCRIPTOR_LENGTH, LOOKALIKE_DISTANCE, MATCH_DISTANCE, bestMatch, cleanDescriptor, cleanSamples, distance, isTheirs, lookalike, packSamples, unpackSamples, mayLearn, withLearned, faceMisses, oftenMissed } from "@/lib/attendance/face";
 import { cleanPunch } from "@/lib/attendance/kiosk";
 
 // made-up faces: 1024 numbers each; `toward(a, b, t)` slides a toward b (t = 0 → a, 1 → b)
@@ -78,5 +78,57 @@ describe("taking a face", () => {
   it("a face punch carries the face, a PIN punch doesn't", () => {
     expect(cleanPunch({ id: "abcdefgh12", staffId: "a", method: "face", descriptor: ali })).toMatchObject({ method: "face", descriptor: ali });
     expect(cleanPunch({ id: "abcdefgh12", staffId: "a", pin: "1234", descriptor: ali }).descriptor).toBeNull();
+  });
+});
+
+// ── 1 Jan 2027: learning a look from a PIN check-in ──
+describe("learning from a PIN check-in", () => {
+  // looks on a circle: the angle between two is their distance (1 - cos)
+  const at = (deg) => Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i === 0 ? Math.cos((deg * Math.PI) / 180) : i === 1 ? Math.sin((deg * Math.PI) / 180) : 0));
+  const face = (staffId, ...degs) => ({ staffId, taken: degs.map(at), samples: degs.map(at) });
+  const asha = face("asha", 0, 1, 2);
+
+  it("a look the camera missed is known the next time", () => {
+    const ravi = face("ravi", 85); // looks a little like Asha
+    const look = at(40); // 0.21 from Asha, 0.29 from Ravi: too close to call
+    expect(bestMatch(look, [asha, ravi])).toBe(null);
+    expect(mayLearn(look, [asha, ravi], "asha")).toBe(true);
+    const learned = { ...asha, samples: [...asha.samples, look] };
+    expect(bestMatch(at(41), [learned, ravi])?.staffId).toBe("asha");
+  });
+  it("someone else typing her PIN teaches it nothing", () => {
+    const ravi = face("ravi", 90);
+    expect(mayLearn(at(88), [asha, ravi], "asha")).toBe(false);
+    expect(mayLearn(at(60), [asha], "asha")).toBe(false); // a stranger whose face isn't added
+  });
+  it("halfway between two people is not learned", () => {
+    expect(mayLearn(at(36), [asha, face("ravi", 70)], "asha")).toBe(false);
+  });
+  it("can't drift: judged on the pictures taken with her there, not on learned ones", () => {
+    const drifted = { ...asha, samples: [...asha.samples, at(45)] };
+    expect(mayLearn(at(55), [drifted], "asha")).toBe(false);
+  });
+  it("nothing for someone without a face, a copy of a look it has, or no look", () => {
+    expect(mayLearn(at(10), [asha], "ravi")).toBe(false);
+    expect(mayLearn(at(3), [asha], "asha")).toBe(false);
+    expect(mayLearn(null, [asha], "asha")).toBe(false);
+  });
+  it("keeps the newest five", () => {
+    let l;
+    for (let i = 0; i < 7; i++) l = withLearned(l, at(i), String(i));
+    expect(l.map((x) => x.at)).toEqual(["2", "3", "4", "5", "6"]);
+  });
+});
+
+describe("who the camera keeps missing", () => {
+  const p = (staffId, method, at, faceTries) => ({ staffId, method, at, faceTries });
+  it("counts PINs typed after a look, since the face was taken", () => {
+    const m = faceMisses([p("a", "face", 5), p("a", "pin", 6, 3), p("a", "pin", 7, 2), p("a", "pin", 8, 4), p("a", "pin", 9), p("a", "pin", 1, 5), p("b", "pin", 9, 2)], { a: 4 });
+    expect(m).toEqual({ a: { face: 1, missed: 3 } });
+    expect(oftenMissed(m.a)).toBe(true);
+  });
+  it("now and then is fine", () => {
+    expect(oftenMissed({ face: 9, missed: 3 })).toBe(false);
+    expect(oftenMissed({ face: 0, missed: 2 })).toBe(false);
   });
 });

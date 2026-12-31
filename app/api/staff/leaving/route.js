@@ -72,7 +72,7 @@ export async function POST(req) {
     await staff.ref.update({ active: false, ...r.value, ...(first ? { leftAt: now(), leftBy: by } : { leftEditedAt: now() }) });
     if (first) {
       await facesRef(companyId, branchId).doc(staffId).delete().catch(() => {});
-      forgetFaces(companyId, branchId);
+      await forgetFaces(companyId, branchId);
     }
     if (login) {
       await adminAuth.updateUser(login.uid, { disabled: true }).catch(() => {});

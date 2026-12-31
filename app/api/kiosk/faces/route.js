@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import admin from "firebase-admin";
-import { FACE_MODEL, cleanSamples, lookalike, packSamples } from "@/lib/attendance/face";
+import { FACE_MODEL, cleanSamples, faceMisses, lookalike, oftenMissed, packSamples } from "@/lib/attendance/face";
 import { isCurrent } from "@/lib/staff/leaving";
 import { branchRef, callerMay, facesOf, facesRef, forgetFaces } from "@/lib/server/kiosk";
 import { personName } from "@/lib/people";
@@ -17,9 +17,14 @@ export async function GET(req) {
     const { companyId, branchId } = ids(Object.fromEntries(new URL(req.url).searchParams));
     const who = await callerMay(req, companyId, branchId, "attendance.faces");
     if (who.error) return fail(who.status, who.error);
-    const snap = await facesRef(companyId, branchId).get();
+    // the last 7 days' punches: who the camera keeps missing
+    const since = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+    const [snap, punches] = await Promise.all([facesRef(companyId, branchId).get(), branchRef(companyId, branchId).collection("attendance").where("date", ">=", since).select("staffId", "method", "faceTries", "timestamp").get()]);
+    const takenAt = Object.fromEntries(snap.docs.map((d) => [d.id, d.data().enrolledAt?.toMillis?.() || 0]));
+    const misses = faceMisses(punches.docs.map((d) => ({ ...d.data(), at: d.data().timestamp?.toMillis?.() || 0 })), takenAt);
     return NextResponse.json({
-      faces: snap.docs.map((d) => ({ staffId: d.id, at: d.data().enrolledAt?.toDate?.().toISOString() || null, by: d.data().enrolledBy?.name || "", current: d.data().model === FACE_MODEL })),
+      misses: Object.fromEntries(Object.entries(misses).map(([id, x]) => [id, { ...x, often: oftenMissed(x) }])),
+      faces: snap.docs.filter((d) => d.data().model || d.data().samples).map((d) => ({ staffId: d.id, at: d.data().enrolledAt?.toDate?.().toISOString() || null, by: d.data().enrolledBy?.name || "", current: d.data().model === FACE_MODEL })),
     });
   } catch (e) {
     console.error("[kiosk faces]", e);
@@ -53,7 +58,7 @@ export async function POST(req) {
       enrolledAt: admin.firestore.FieldValue.serverTimestamp(),
       enrolledBy: { uid: who.caller.uid, name: personName(who.me) || who.me.username || "" },
     });
-    forgetFaces(companyId, branchId);
+    await forgetFaces(companyId, branchId);
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("[kiosk faces]", e);
@@ -68,7 +73,7 @@ export async function DELETE(req) {
     const who = await callerMay(req, companyId, branchId, "attendance.faces");
     if (who.error) return fail(who.status, who.error);
     await facesRef(companyId, branchId).doc(staffId).delete();
-    forgetFaces(companyId, branchId);
+    await forgetFaces(companyId, branchId);
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("[kiosk faces]", e);

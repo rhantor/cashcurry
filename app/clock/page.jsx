@@ -16,6 +16,15 @@ import { addSpeed, isSlow, speedSummary, timeToReload } from "@/lib/attendance/k
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
 /** A face must fill at least this much of the picture's width to be read (they are standing at the tablet). */
 const NEAR = 0.16;
+/** A look the camera didn't know is remembered this long, for the PIN typed right after it. */
+const MISS_MS = 45000;
+/** Someone who just punched and still stands there isn't asked again (the next person can step up). */
+const JUST_DONE_MS = 60000;
+/** The page loads itself again for a face reader that died, at most this often. */
+const HEAL_MS = 10 * 60000;
+const HEALED = "cc.kiosk.healed";
+const wait = (promise, ms) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error("too long")), ms))]);
+const mayTry = () => typeof navigator === "undefined" || navigator.onLine !== false;
 
 function LiveClock() {
   const [now, setNow] = useState(() => new Date());
@@ -116,6 +125,7 @@ function SpeedPanel({ s }) {
   return (
     <div className={`rounded-2xl p-3 text-sm ${slow ? "bg-red-500/10 text-red-100" : "bg-white/5 text-white/70"}`} data-speed-panel>
       <p className="font-bold">Face speed today</p>
+      {s.known > 0 && <p>Name shown after {sec(s.waitMs)} · known {s.known} times, missed {s.misses}</p>}
       <p>Look {sec(s.lookMs)} · read {sec(s.readMs)} · answer {sec(s.answerMs)}{s.reads ? ` · ${s.reads} read` : ""}</p>
       <p className="text-xs text-white/50">Open for {Math.round(s.upHours || 0)} h. It reloads itself each night; Refresh does it now.</p>
     </div>
@@ -132,7 +142,11 @@ export default function KioskTablet() {
   const [done, setDone] = useState(null); // { name, type, at, kept, earlyOt }
   const [admin, setAdmin] = useState(false);
   const [stream, setStream] = useState(null); // the camera, held for the whole page
-  const [faceStatus, setFaceStatus] = useState("loading"); // loading | look | checking | unknown | off
+  const [faceStatus, setFaceStatus] = useState("loading"); // loading | look | checking | unknown | done | off
+  const [camTry, setCamTry] = useState(0); // the camera didn't start: tried again now and then
+  const [readerTry, setReaderTry] = useState(0); // …and the face reader
+  const lastMiss = useRef(null); // { descriptor, at, tries }: the camera looked and didn't know them
+  const justDone = useRef(null); // { staffId, name, at }
   const taps = useRef({ n: 0, t: 0 });
   const openedAt = useRef(Date.now()); // how long this page has been open (an iPad kiosk is never reloaded by hand)
   const openedDay = useRef(null); // the business day it was opened on
@@ -175,6 +189,17 @@ export default function KioskTablet() {
     setWaiting(r.left);
     if (r.sent || r.refused) refresh();
   }, [refresh]);
+
+  // Offline: look every 15 s whether it is back (it waited for the 5-minute refresh, with
+  // no faces and unchecked PINs all that time). Back: send what was kept.
+  useEffect(() => {
+    if (online) {
+      flush();
+      return;
+    }
+    const t = setInterval(refresh, 15000);
+    return () => clearInterval(t);
+  }, [online, refresh, flush]);
 
   // Refresh (12 Nov): an iPad kiosk on the home screen has no reload button.
   // Online: send any kept punches, then load the page afresh (new staff, faces,
@@ -244,18 +269,39 @@ export default function KioskTablet() {
   useEffect(() => {
     if (!wantCamera || stream) return;
     let dead = false;
+    let later = null;
     navigator.mediaDevices
       ?.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 } }, audio: false })
       .then((s) => {
         if (dead) return s.getTracks().forEach((t) => t.stop());
         setStream(s);
       })
-      .catch(() => setFaceStatus("off"));
+      .catch(() => {
+        if (dead) return;
+        setFaceStatus("off");
+        later = setTimeout(() => setCamTry((n) => n + 1), 15000);
+      });
     return () => {
       dead = true;
+      clearTimeout(later);
     };
-  }, [wantCamera, stream]);
+  }, [wantCamera, stream, camTry]);
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
+  // the camera stopped or froze (another app took it, the iPad slept): start it again
+  useEffect(() => {
+    if (!stream) return;
+    let last = -1;
+    let still = 0;
+    const t = setInterval(() => {
+      const v = video.current;
+      if (document.visibilityState !== "visible" || !v) return;
+      if (v.paused) v.play().catch(() => {});
+      still = v.currentTime === last ? still + 1 : 0;
+      last = v.currentTime;
+      if (still >= 3 || !stream.getVideoTracks().some((x) => x.readyState === "live")) setStream(null);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [stream]);
   useEffect(() => {
     if (video.current && stream) {
       video.current.srcObject = stream;
@@ -271,58 +317,115 @@ export default function KioskTablet() {
 
   const faceOn = online && faces > 0 && !!stream;
 
-  // face first: look for a face about once a second while nothing else is open
+  // face first: look for a face about once a second while nothing else is open;
+  // someone standing there who isn't known yet is looked at again at once
   const misses = useRef(0);
   useEffect(() => {
     if (!faceOn || flow || done || admin) return;
     let dead = false;
-    let busy = false;
+    let next = null;
     let reader = null;
-    import("@/lib/face/human")
-      .then((m) => {
-        reader = m.readFace;
-        return m.loadFace();
-      })
-      .then(() => !dead && setFaceStatus("look"))
-      .catch(() => !dead && setFaceStatus("off"));
-    const t = setInterval(async () => {
-      if (busy || dead || !reader || !video.current?.videoWidth) return;
-      busy = true;
+    let lost = () => false;
+    let broken = 0; // looks in a row that failed
+    let silent = 0; // answers in a row that didn't come
+    let since = null; // when this person stepped up
+
+    // the reader died: only a fresh page brings it back (nothing is lost: kept punches stay on the tablet)
+    const heal = () => {
+      let before = 0;
       try {
+        before = Number(localStorage.getItem(HEALED)) || 0;
+        if (mayTry() && Date.now() - before > HEAL_MS) {
+          localStorage.setItem(HEALED, String(Date.now()));
+          return window.location.reload();
+        }
+      } catch {
+        /* no storage: no reload, or it could go round */
+      }
+      setFaceStatus("off");
+      next = setTimeout(() => setReaderTry((n) => n + 1), 30000);
+    };
+
+    const look = async () => {
+      if (dead) return;
+      let pause = 900;
+      try {
+        if (!video.current?.videoWidth) return;
         const t0 = performance.now();
-        const f = await reader(video.current, { near: NEAR }); // a quick look; the face is read only when near
+        const f = await wait(reader(video.current, { near: NEAR }), 20000); // a quick look; the face is read only when near
         if (dead) return;
+        broken = 0;
+        if (lost()) broken = 5;
         measure(f?.descriptor ? "read" : "look", performance.now() - t0);
         if (!f || !f.descriptor || f.size < NEAR) {
           misses.current = 0;
+          since = null;
           setFaceStatus((s) => (s === "unknown" ? s : "look"));
           return;
         }
-        setFaceStatus("checking");
+        since ??= t0;
+        setFaceStatus((s) => (s === "unknown" || s === "done" ? s : "checking"));
         const t1 = performance.now();
         const r = await identify(f.descriptor);
         if (dead) return;
-        if (!r.offline) measure("answer", performance.now() - t1);
-        if (r.offline) return setOnline(false);
+        if (r.offline) {
+          // one lost answer isn't "no internet"
+          silent += 1;
+          if (silent >= 2) setOnline(false);
+          pause = 300;
+          return;
+        }
+        silent = 0;
+        measure("answer", performance.now() - t1);
         if (r.ok) {
           misses.current = 0;
+          lastMiss.current = null;
+          const d = justDone.current;
+          if (d && d.staffId === r.staffId && Date.now() - d.at < JUST_DONE_MS) {
+            setFaceStatus("done");
+            pause = 2000;
+            return;
+          }
+          measure("wait", performance.now() - since);
           const s = (state?.staff || []).find((x) => x.id === r.staffId) || { id: r.staffId, firstName: r.firstName, lastName: "", photoUrl: r.photoUrl };
           setFlow({ staff: s, step: "photo", method: "face", type: r.type, descriptor: f.descriptor, matched: true });
         } else {
+          measure("miss", 0);
           misses.current += 1;
+          lastMiss.current = { descriptor: f.descriptor, at: Date.now(), tries: misses.current };
           setFaceStatus(misses.current >= 2 ? "unknown" : "look");
+          pause = misses.current < 5 ? 100 : 2000; // still not known: they are at the PIN by now
         }
       } catch {
-        /* a bad frame: the next one */
+        broken += 1; // a bad frame: the next one
       } finally {
-        busy = false;
+        if (!dead) {
+          if (broken >= 5) heal();
+          else next = setTimeout(look, pause);
+        }
       }
-    }, 900);
+    };
+
+    import("@/lib/face/human")
+      .then(async (m) => {
+        await wait(m.loadFace(), 60000);
+        if (dead) return;
+        reader = m.readFace;
+        lost = m.faceLost;
+        setFaceStatus("look");
+        look();
+      })
+      .catch(() => {
+        if (dead) return;
+        setFaceStatus("off");
+        next = setTimeout(() => setReaderTry((n) => n + 1), 20000);
+      });
     return () => {
       dead = true;
-      clearInterval(t);
+      clearTimeout(next);
     };
-  }, [faceOn, flow, done, admin, state, measure]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the staff list only names the person: a refresh of it mustn't restart the camera's work
+  }, [faceOn, flow, done, admin, measure, readerTry]);
 
   // once the business day turns, a kiosk that has been open all along loads itself afresh
   // (when nobody is using it): days without a reload made the iPad's face reading slow
@@ -332,7 +435,7 @@ export default function KioskTablet() {
 
   // "not recognised" fades after a while
   useEffect(() => {
-    if (faceStatus !== "unknown") return;
+    if (faceStatus !== "unknown" && faceStatus !== "done") return;
     const t = setTimeout(() => {
       misses.current = 0;
       setFaceStatus("look");
@@ -343,7 +446,7 @@ export default function KioskTablet() {
   // a face match nobody confirms goes away
   useEffect(() => {
     if (!flow?.matched || flow.busy) return;
-    const t = setTimeout(() => setFlow(null), 10000);
+    const t = setTimeout(() => setFlow(null), flow.error ? 25000 : 10000);
     return () => clearTimeout(t);
   }, [flow]);
 
@@ -368,12 +471,16 @@ export default function KioskTablet() {
 
   const pinDone = async (pin) => {
     const f = { ...flow, pin, method: "pin" };
-    if (online) {
+    // marked offline but maybe back by now: a short try, so a wrong PIN is told here and not hours later
+    if (online || mayTry()) {
       setFlow({ ...f, busy: true, error: null });
-      const r = await sendPunch({ id: punchId(), staffId: f.staff.id, pin, method: "pin", check: true });
+      const r = await sendPunch({ id: punchId(), staffId: f.staff.id, pin, method: "pin", check: true }, { ms: online ? 12000 : 5000 });
       if (r.offline) setOnline(false);
-      else if (!r.ok) return setFlow({ ...f, busy: false, error: r.error });
-      else f.type = r.type;
+      else {
+        setOnline(true);
+        if (!r.ok) return setFlow({ ...f, busy: false, error: r.error });
+        f.type = r.type;
+      }
     }
     if (camera && stream) setFlow({ ...f, step: "photo", busy: false, error: null });
     else finish(f);
@@ -382,17 +489,21 @@ export default function KioskTablet() {
   const finish = async (f) => {
     setFlow({ ...f, step: f.step || "photo", busy: true });
     const photo = camera && video.current ? snapshot(video.current) : null;
-    const p = { id: punchId(), staffId: f.staff.id, pin: f.pin || "", method: f.method || "pin", photo, ...(f.method === "face" ? { descriptor: f.descriptor } : {}) };
+    const face = f.method === "face";
+    // the camera looked and didn't know them, and now their PIN: that look may be learned (lib/attendance/face.js)
+    const miss = !face && lastMiss.current && Date.now() - lastMiss.current.at < MISS_MS ? lastMiss.current : null;
+    // tried again after a failed try: the same id, so it can't be saved twice
+    const p = { id: f.punchId || punchId(), staffId: f.staff.id, pin: f.pin || "", method: f.method || "pin", photo, ...(face ? { descriptor: f.descriptor } : {}), ...(miss ? { missed: miss.descriptor, faceTries: miss.tries } : {}) };
     const name = f.staff.firstName || f.staff.lastName;
     // a face can't be checked offline: only PIN (or fingerprint) punches are kept
-    const r = online ? await sendPunch(p) : { offline: true };
-    if (r.offline) {
+    let r = online || face ? await sendPunch(p, { ms: 12000 }) : { offline: true };
+    if (r.offline && !r.ok && face && mayTry()) r = await sendPunch(p, { ms: 8000 });
+    if (r.offline && !r.ok) {
       setOnline(false);
-      if (f.method === "face") {
-        setFlow(null);
-        return;
-      }
-      keep({ ...p, name, at: new Date().toISOString() });
+      // say so (until 1 Jan 2027 it just closed, and looked as if it was done)
+      if (face) return setFlow({ ...f, step: "photo", punchId: p.id, busy: false, error: `Not clocked ${f.type} yet: no connection. Tap again, or use your PIN.` });
+      const { missed: _look, faceTries: _tries, ...kept } = p; // a look isn't kept on the tablet
+      keep({ ...kept, name, at: new Date().toISOString() });
       setWaiting(queued().length);
       // shown as in / out here until the server says otherwise
       setState((s) => s && { ...s, staff: s.staff.map((x) => (x.id === f.staff.id ? { ...x, in: f.type === "in", since: f.type === "in" ? new Date().toISOString() : null } : x)) });
@@ -400,6 +511,9 @@ export default function KioskTablet() {
       return setDone({ name, type: f.type, at: new Date().toISOString(), kept: true });
     }
     if (!r.ok) return setFlow({ ...f, step: f.method === "pin" ? "pin" : "photo", busy: false, error: r.error });
+    setOnline(true);
+    lastMiss.current = null;
+    justDone.current = { staffId: f.staff.id, name, at: Date.now() };
     setFlow(null);
     setDone({ name, type: r.type, at: r.at, earlyOt: r.earlyOt });
     refresh();
@@ -433,6 +547,7 @@ export default function KioskTablet() {
     look: "Look at the camera",
     checking: "Checking…",
     unknown: "Not recognised — tap your name to use your PIN",
+    done: `${justDone.current?.name || "You"}: done. Next person, please`,
     off: "Camera not available — tap your name to use your PIN",
   }[faceStatus];
 
