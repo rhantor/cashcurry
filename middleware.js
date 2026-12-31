@@ -7,6 +7,7 @@
 import { NextResponse } from "next/server";
 import { ROLES } from "@/lib/authz/roles";
 import { canOpen, cleanGrants, normalizeRole } from "@/lib/authz/permissions";
+import { isKioskHost, kioskRedirect } from "@/lib/shell/kioskAddress";
 
 const PUBLIC_PATHS = [
   "/login",
@@ -48,6 +49,12 @@ const starts = (path, prefix) =>
 export function middleware(request) {
   const url = request.nextUrl;
   const pathname = url.pathname.replace(/\/+$/, "") || "/";
+
+  // The kiosk's own address (kiosk.…, 1 Jan 2027): the clock and attendance only
+  if (isKioskHost(request.headers.get("host")) && !ALWAYS_PUBLIC_PREFIXES.some((p) => p !== "/join" && p !== "/land" && starts(pathname, p))) {
+    const to = kioskRedirect(pathname, { signedIn: request.cookies.get("isLoggedIn")?.value === "true" });
+    if (to) return NextResponse.redirect(new URL(to, request.url));
+  }
 
   // Always allow manifest/icons/SW/etc so install prompt works while logged out
   if (ALWAYS_PUBLIC_PREFIXES.some((p) => starts(pathname, p))) {

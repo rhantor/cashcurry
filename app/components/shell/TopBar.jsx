@@ -7,6 +7,7 @@ import { Avatar, LogoMark, Menu, cn } from "@/app/components/ui";
 import BranchSwitcher from "./BranchSwitcher";
 
 import { personName } from "@/lib/people";
+import { onKioskAddress } from "@/lib/shell/kioskAddress";
 import NotificationBell from "@/app/components/notifications/NotificationBell";
 /**
  * The bar above every page: where you are, search (Ctrl+K), the branch, and you.
@@ -14,6 +15,7 @@ import NotificationBell from "@/app/components/notifications/NotificationBell";
  */
 export default function TopBar({ page, user, isCompany, branches, activeBranchId, branchName, onSwitchBranch, onSearch, onSignature, onSignOut, chatUnread = 0 }) {
   const router = useRouter();
+  const kiosk = onKioskAddress(); // attendance only: no chat, notifications or profile there
   const crumb = page?.parent || page?.section;
   // Phones have no room for the branch box, so the branch sits under the
   // title — except on company-wide pages, which show every branch.
@@ -85,7 +87,7 @@ export default function TopBar({ page, user, isCompany, branches, activeBranchId
         )}
 
         {/* chat lives in its own workspace (4.4) */}
-        <Link
+        {!kiosk && <Link
           href="/messages"
           aria-label={chatUnread ? `Chat, ${chatUnread} unread` : "Chat"}
           className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-fg"
@@ -96,8 +98,8 @@ export default function TopBar({ page, user, isCompany, branches, activeBranchId
               {chatUnread > 99 ? "99+" : chatUnread}
             </span>
           )}
-        </Link>
-        <NotificationBell className="shrink-0" />
+        </Link>}
+        {!kiosk && <NotificationBell className="shrink-0" />}
 
         <Menu
           align="end"
@@ -110,9 +112,9 @@ export default function TopBar({ page, user, isCompany, branches, activeBranchId
           items={[
             { label: personName(user) || "Account", hint: user?.role, disabled: true },
             "divider",
-            { label: "My profile", icon: UserRound, onSelect: () => router.push("/account") },
+            ...(kiosk ? [] : [{ label: "My profile", icon: UserRound, onSelect: () => router.push("/account") }]),
             { label: "Search", icon: Search, hint: "Ctrl K", onSelect: onSearch },
-            { label: "My signature", icon: PenLine, onSelect: onSignature },
+            ...(kiosk ? [] : [{ label: "My signature", icon: PenLine, onSelect: onSignature }]),
             { label: "Sign out", icon: LogOut, danger: true, onSelect: onSignOut },
           ]}
         />

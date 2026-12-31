@@ -16,6 +16,7 @@ import { useGetSingleBranchQuery } from "@/lib/redux/api/branchApiSlice";
 import { clearKiosk, kioskBranch, kioskToken, setKiosk, tabletZone } from "@/lib/attendance/kioskClient";
 import { Button, Card, CardBody, Field, Input, confirmDialog, toast } from "@/app/components/ui";
 import { can } from "@/lib/authz/permissions";
+import { onKioskAddress } from "@/lib/shell/kioskAddress";
 import KioskPeople from "./People";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "never");
@@ -119,7 +120,7 @@ export default function KioskSetup() {
   return (
     <main className="min-h-screen bg-bg px-4 py-6 sm:px-6">
       <div className="mx-auto max-w-xl space-y-5">
-        <button type="button" onClick={() => router.push(can(user?.role, "dashboard.branch") ? "/" : "/attendance-log")} className="flex items-center gap-1 text-sm font-semibold text-muted hover:text-fg">
+        <button type="button" onClick={() => router.push(can(user?.role, "dashboard.branch") && !onKioskAddress() ? "/" : "/attendance-log")} className="flex items-center gap-1 text-sm font-semibold text-muted hover:text-fg">
           <ArrowLeft className="size-4" /> Back to the app
         </button>
         <div>

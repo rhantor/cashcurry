@@ -34,6 +34,7 @@ import { CountBadge } from "@/app/components/shell/SideNav";
 import { personName } from "@/lib/people";
 import { can, isCompanyRole } from "@/lib/authz/permissions";
 import useSession from "@/app/hooks/useSession";
+import { onKioskAddress } from "@/lib/shell/kioskAddress";
 // Rejecting can't be taken back from here, so it asks first.
 const sureToReject = (what) => confirmDialog({ title: `Reject this ${what}?`, message: "The person who asked will see it as rejected.", confirmLabel: "Reject", danger: true });
 
@@ -47,15 +48,17 @@ export default function RequestedPanel() {
   // the branch being viewed: a branch user's own, or the one a company role picked
   const { user, companyId, branchId } = useSession();
   // in-charge sees only what they approve: vouchers (4.9)
-  const canRequests = can(user?.role, "advances.approve");
-  const canVouchers = can(user?.role, "costs.approve");
+  // …and on the kiosk's own address everyone sees early overtime only: money is decided in Finance
+  const kiosk = onKioskAddress();
+  const canRequests = !kiosk && can(user?.role, "advances.approve");
+  const canVouchers = !kiosk && can(user?.role, "costs.approve");
   // the kiosk login: early OT only (11 Nov 2026); supervisors too (7 Dec 2026)
   const canOt = can(user?.role, "attendance.ot");
   const [activeTab, setActiveTab] = useState(canRequests ? "advance" : canVouchers ? "vouchers" : "ot");
   // a notification opens its own tab: /requested-panel?tab=bills
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    if (["advance", "loan", "ot", "bills", "vouchers"].includes(t)) setActiveTab(t);
+    if (["advance", "loan", "ot", "bills", "vouchers"].includes(t) && !onKioskAddress()) setActiveTab(t);
   }, []);
   const { vouchers } = useWaitingVouchers(canVouchers ? companyId : null, branchId);
   const { waiting: bills, loading: billsLoading } = useLivePayouts(canVouchers ? companyId : null, branchId);

@@ -9,6 +9,7 @@ import { Loader, UIProvider } from "./components/ui";
 import NotificationsProvider from "@/app/components/notifications/NotificationsProvider";
 import RegionSync from "@/app/components/region/RegionSync";
 import NativeBridge from "@/app/components/native/NativeBridge";
+import { onKioskAddress } from "@/lib/shell/kioskAddress";
 
 export default function ClientLayoutWrapper({ children }) {
   const router = useRouter();
@@ -76,7 +77,8 @@ export default function ClientLayoutWrapper({ children }) {
           </div>
         ) : (
           // the signed-in person's notifications: the bell, and a toast for a new one
-          <NotificationsProvider user={isLoggedIn ? user : null}>
+          // (not on the kiosk's own address: that tablet stands where staff see it)
+          <NotificationsProvider user={isLoggedIn && !onKioskAddress() ? user : null}>
             {isStaffPage ? (
               <div className="min-h-screen bg-background">
                 <React.Suspense fallback={<Loader />}>{children}</React.Suspense>

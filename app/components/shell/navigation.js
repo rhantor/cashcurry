@@ -5,6 +5,7 @@
 // `section` groups items in the sidebar; `icon` names map to lucide icons in
 // app/components/ui/icons.js.
 import { can, canOpen, isCompanyRole as isCompany } from "@/lib/authz/permissions";
+import { kioskHas, onKioskAddress } from "@/lib/shell/kioskAddress";
 
 export const sidebarItems = [
   { label: "Company Dashboard", section: "Overview", icon: "MdOutlineSpaceDashboard", path: "/company/dashboard" },
@@ -139,6 +140,8 @@ const SECTION_ORDER = ["Overview", "Daily work", "Reports", "Money", "Team", "Ad
 const shows = (item, role) =>
   !!role &&
   (!item.path || canOpen(role, item.path)) &&
+  // the kiosk's own address has attendance only (1 Jan 2027)
+  !(item.path && onKioskAddress() && !kioskHas(item.path)) &&
   !(item.hideIf && can(role, item.hideIf)) &&
   !(item.branchOnly && isCompany(role));
 
@@ -207,5 +210,5 @@ export function bottomNavFor(role) {
   })
     .filter(Boolean)
     .slice(0, 3);
-  return [{ label: "Home", path: "/", icon: "home" }, ...picks];
+  return [onKioskAddress() ? { label: "Kiosk", path: "/clock", icon: "home" } : { label: "Home", path: "/", icon: "home" }, ...picks];
 }

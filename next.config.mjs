@@ -27,6 +27,13 @@ const nextConfig = {
       { source: "/feeds", destination: "/", permanent: false },
     ];
   },
+  // The kiosk's own address installs as its own app: "Cash Curry Kiosk", opening
+  // on the clock (lib/shell/kioskAddress.js, 1 Jan 2027).
+  async rewrites() {
+    return {
+      beforeFiles: [{ source: "/manifest.webmanifest", has: [{ type: "host", value: "kiosk\\..*" }], destination: "/kiosk.webmanifest" }],
+    };
+  },
   // The dev server watches code only. `npm run dev:local` rewrites .local/
   // (the emulator data) every 5 minutes; on Windows watching that churn
   // stopped the watcher, and edits no longer reloaded.
