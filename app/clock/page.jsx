@@ -62,8 +62,42 @@ function Live({ stream, className = "" }) {
   return <video ref={v} playsInline muted className={`-scale-x-100 object-cover ${className}`} />;
 }
 
+/** Nothing was saved: big and red, so nobody walks away thinking they are clocked in. */
+function NotSaved({ type, why }) {
+  return (
+    <div role="alert" data-not-saved className="flex items-center gap-4 rounded-3xl bg-red-600 p-4 text-left text-white">
+      <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-white text-red-600">
+        <X className="size-9" strokeWidth={4} />
+      </span>
+      <div className="min-w-0">
+        <p className="text-2xl font-black leading-tight">Not clocked {type}</p>
+        <p className="mt-0.5 text-base font-semibold leading-snug">{why}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Saved: who and when, readable from a step away. */
+function Saved({ done }) {
+  const out = done.type === "out";
+  return (
+    <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+      <div role="status" data-saved className="w-full max-w-xl rounded-[2.5rem] bg-white px-6 py-8 text-center text-gray-950 shadow-2xl">
+        <span className="mx-auto flex size-28 items-center justify-center rounded-full bg-emerald-500 text-white">
+          <Check className="size-20" strokeWidth={4} />
+        </span>
+        <p className={`mt-4 text-2xl font-black ${out ? "text-orange-700" : "text-emerald-700"}`}>{out ? "Clocked out" : "Clocked in"}</p>
+        <p className="line-clamp-2 break-words text-5xl font-black leading-tight">{done.name}</p>
+        <p className="mt-2 text-7xl font-black tabular-nums tracking-tight">{time(done.at)}</p>
+        {done.kept && <p className="mt-4 rounded-2xl bg-amber-100 px-4 py-2 text-lg font-bold text-amber-900">No internet: saved on this tablet, sent when it is back.</p>}
+        {done.earlyOt && <p className="mt-4 text-lg font-bold text-gray-600">{done.earlyOt} min before your shift — the extra time waits for approval.</p>}
+      </div>
+    </div>
+  );
+}
+
 /** PIN pad: four digits, then onDone(pin). */
-function PinPad({ busy, error, onDone }) {
+function PinPad({ type, busy, error, onDone }) {
   const [pin, setPin] = useState("");
   useEffect(() => {
     if (error) setPin("");
@@ -81,7 +115,7 @@ function PinPad({ busy, error, onDone }) {
           <span key={i} className={`size-4 rounded-full ${i < pin.length ? "bg-white" : "bg-white/15"}`} />
         ))}
       </div>
-      <p className={`min-h-5 text-center text-sm font-semibold ${error ? "text-red-300" : "text-white/50"}`}>{busy ? "Checking…" : error || "Enter your 4-digit PIN"}</p>
+      {error && !busy ? <NotSaved type={type} why={error} /> : <p className="min-h-5 text-center text-sm font-semibold text-white/50">{busy ? "Checking…" : "Enter your 4-digit PIN"}</p>}
       <div className="mx-auto grid max-w-xs grid-cols-3 gap-3">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
           <button key={d} type="button" onClick={() => press(d)} className="h-16 rounded-2xl bg-white/10 text-2xl font-bold text-white active:bg-white/25">{d}</button>
@@ -521,7 +555,7 @@ export default function KioskTablet() {
     if (r.offline && !r.ok) {
       setOnline(false);
       // say so (until 1 Jan 2027 it just closed, and looked as if it was done)
-      if (face) return setFlow({ ...f, step: "photo", punchId: p.id, busy: false, error: `Not clocked ${f.type} yet: no connection. Tap again, or use your PIN.` });
+      if (face) return setFlow({ ...f, step: "photo", punchId: p.id, busy: false, error: "No connection. Tap again, or use your PIN." });
       const { missed: _look, faceTries: _tries, ...kept } = p; // a look isn't kept on the tablet
       keep({ ...kept, name, at: new Date().toISOString() });
       setWaiting(queued().length);
@@ -659,7 +693,7 @@ export default function KioskTablet() {
 
       {flow && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md space-y-5 rounded-[2rem] bg-gray-900 p-6 shadow-2xl ring-1 ring-white/10">
+          <div className="max-h-full w-full max-w-md space-y-5 overflow-y-auto rounded-[2rem] bg-gray-900 p-6 shadow-2xl ring-1 ring-white/10">
             <div className="flex items-center gap-3">
               <button type="button" aria-label="Back" onClick={close} className="rounded-full p-2 text-white/60 active:bg-white/10">
                 <ChevronLeft className="size-6" />
@@ -676,14 +710,14 @@ export default function KioskTablet() {
               </p>
             )}
             {flow.step === "nopin" && <p className="py-6 text-center text-white/70">{s.firstName} has no kiosk PIN yet. Ask the manager to set one.</p>}
-            {flow.step === "pin" && <PinPad busy={flow.busy} error={flow.error} onDone={pinDone} />}
+            {flow.step === "pin" && <PinPad type={flow.type} busy={flow.busy} error={flow.error} onDone={pinDone} />}
             {flow.step === "photo" && (
               <>
-                {flow.error && <p className="text-center text-sm font-semibold text-red-300">{flow.error}</p>}
+                {flow.error && !flow.busy && <NotSaved type={flow.type} why={flow.error} />}
                 <ConfirmStep type={flow.type} busy={flow.busy} stream={camera ? stream : null} onGo={() => finish(flow)} />
                 {flow.matched && (
                   <button type="button" onClick={() => setFlow({ staff: s, step: s.hasPin ? "pin" : "nopin", type: flow.type })} className="w-full text-center text-sm font-semibold text-white/60 underline">
-                    Not {s.firstName}? Use the PIN
+                    {flow.error ? "Use the PIN" : `Not ${s.firstName}? Use the PIN`}
                   </button>
                 )}
               </>
@@ -692,17 +726,7 @@ export default function KioskTablet() {
         </div>
       )}
 
-      {done && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6">
-          <div className={`max-w-sm rounded-[2rem] px-10 py-8 text-center text-black shadow-2xl ${done.type === "out" ? "bg-orange-400" : "bg-emerald-400"}`}>
-            <Check className="mx-auto mb-2 size-12" strokeWidth={3} />
-            <p className="text-2xl font-black">{done.type === "out" ? `Goodbye, ${done.name}` : `Welcome, ${done.name}`}</p>
-            <p className="mt-1 font-semibold">{done.type === "out" ? "Clocked out" : "Clocked in"} at {time(done.at)}</p>
-            {done.kept && <p className="mt-2 text-sm font-semibold">No internet: saved on this tablet, sent when it is back.</p>}
-            {done.earlyOt && <p className="mt-2 text-sm font-semibold">{done.earlyOt} min before your shift — the extra time waits for approval.</p>}
-          </div>
-        </div>
-      )}
+      {done && <Saved done={done} />}
 
       {admin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
